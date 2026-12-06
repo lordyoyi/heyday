@@ -120,16 +120,20 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
 
 ## Estado (2026-12-06)
 
-- **v0.5.0** publicada; repo público; CI en verde.
-- Probado contra HEY real por el usuario: Propose, Release all, Confirm
-  (mueve el elegido a su calendario y libera el resto). Todo funciona.
-- **Marketplace:** enviado con aprobación del usuario,
-  https://github.com/omacom/omarchy-plugin-marketplace/issues/17090.
-  Validación en verde; análisis de seguridad "review-required" solo por lo de
-  `package-manager`. Falta que un maintainer aplique `approved-and-verified`.
-  Si piden cambios: arreglar en el repo y editar **ese mismo** issue, nunca
-  abrir otro.
-- El usuario lo dio por cerrado por ahora.
+- **v0.5.1** publicada; repo público; CI en verde.
+- Probado contra HEY real por el usuario (en 0.5.0): Propose, Release all,
+  Confirm. **El camino nuevo de 0.5.1** (leer la semana antes de borrar,
+  confirmar antes de liberar) solo está probado con un HEY falso en los tests:
+  la próxima propuesta real del usuario es la prueba final.
+- **Marketplace:** https://github.com/omacom/omarchy-plugin-marketplace/issues/17090.
+  Un revisor (HANCORE-linux) dejó 3 hallazgos sobre 0.5.0 (borrado con la
+  caché local, orden de confirmación, permisos de la carpeta) → etiqueta
+  `needs-fixes`. Todos arreglados en 0.5.1 (commit 3ca0b5c); respuesta
+  publicada y el issue editado (línea nueva en Maintainer notes) para que el
+  bot vuelva a validar. La cola de workflows del marketplace estaba atrasada
+  ~40 min. Falta: que el bot valide 3ca0b5c y que un maintainer aplique
+  `approved-and-verified`. Si piden más cambios: arreglar en el repo y editar
+  **ese mismo** issue, nunca abrir otro; mostrar al usuario antes de publicar.
 
 ## Ideas para después (ninguna comprometida)
 
