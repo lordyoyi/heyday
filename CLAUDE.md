@@ -17,9 +17,14 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
   `~/.config/omarchy/plugins/io.github.lordyoyi.heyday`, que es un clon de
   GitHub. Se edita ahí, se prueba ahí y se sube con commit + push (Claude lo
   hace sin que se lo pidan). No hay otra copia en `~/Work`.
-- Instalado y en uso diario solo en el **Zenbook**. En otra máquina se instala
-  con `omarchy plugin add https://github.com/lordyoyi/heyday.git --enable` y se
+- Instalado en el **Zenbook** (uso diario, checkout de trabajo) y en **notro**
+  (desde 2026-12-06, instalado por SSH desde `main`). En otra máquina:
+  `omarchy plugin add https://github.com/lordyoyi/heyday.git --enable`; se
   actualiza con `omarchy plugin update io.github.lordyoyi.heyday`.
+- **Por SSH** el shell no tiene `OMARCHY_PATH`: `plugin add --enable --yes`
+  clona pero no activa. Activar con
+  `bash -lc "omarchy plugin enable io.github.lordyoyi.heyday"` (queda en el
+  centro de la barra, después del clima).
 - **Un cambio en QML necesita `omarchy restart shell`.** Desactivar y activar
   el plugin vuelve a correr el código viejo compilado.
 - Cada push con cambios visibles: subir `version` en `manifest.json` y anotar
