@@ -23,6 +23,7 @@ Column {
     return service.weekEvents(widget.viewedWeekKey)
   }
   readonly property var list: weekEvents || []
+  readonly property var clashes: Model.conflicts(list)
   readonly property var range: Model.visibleHours(list, weekMs, hours)
   readonly property var spans: Model.spanningItems(list, weekMs)
   readonly property int spanRows: {
@@ -228,6 +229,7 @@ Column {
         required property var modelData
         readonly property color c: view.widget.colorFor(modelData.event)
         readonly property bool picked: view.widget.selectedId === modelData.event.id
+        readonly property bool clash: !!view.clashes[modelData.event.id]
         readonly property real laneW: (view.colW - Style.space(4)) / modelData.lanes
         x: view.gutter + modelData.day * view.colW + Style.space(2) + modelData.lane * laneW
         y: modelData.top / 60 * view.hourH + 1
@@ -235,8 +237,8 @@ Column {
         height: Math.max(Style.space(16), (modelData.bottom - modelData.top) / 60 * view.hourH - 2)
         radius: Math.max(3, Style.cornerRadius)
         color: picked ? c : Qt.rgba(c.r, c.g, c.b, modelData.event.tentative ? 0.12 : 0.28)
-        border.width: modelData.event.tentative ? 1 : 0
-        border.color: c
+        border.width: clash ? Math.max(1, Style.space(1.5)) : (modelData.event.tentative ? 1 : 0)
+        border.color: clash ? Commons.Color.urgent : c
         clip: true
         Column {
           x: Style.space(5); y: Style.space(2)
@@ -257,6 +259,20 @@ Column {
             text: view.widget.time(modelData.event.start) + "–" + view.widget.time(modelData.event.end)
             color: parent.parent.picked ? Commons.Color.popups.background : view.dim
             font.pixelSize: Style.font.caption
+          }
+        }
+        Rectangle {
+          visible: parent.clash
+          anchors.right: parent.right; anchors.top: parent.top
+          anchors.margins: Style.space(2)
+          width: Style.space(13); height: width; radius: width / 2
+          color: Commons.Color.urgent
+          PlainText {
+            anchors.centerIn: parent
+            text: "!"
+            color: Commons.Color.popups.background
+            font.pixelSize: Math.round(Style.font.caption * 0.85)
+            font.bold: true
           }
         }
         TapHandler { onTapped: view.widget.selectedId = modelData.event.id }
@@ -361,8 +377,19 @@ Column {
             if (e.calendarName) parts.push(e.calendarName)
             if (e.tentative) parts.push(view.t("tentative"))
             if (e.location) parts.push(e.location)
-            return parts.join(" · ")
+            var kind = Model.meetingKind(e)
+            return (kind === "online" ? "\u{F0BDC}  " : kind === "place" ? "\u{F07D9} " : "") + parts.join(" · ")
           }
+        }
+        PlainText {
+          readonly property var clashWith: view.selected ? view.clashes[view.selected.id] : null
+          visible: !!clashWith
+          leftPadding: Style.space(14)
+          width: info.width
+          elide: Text.ElideRight
+          color: Commons.Color.urgent
+          font.pixelSize: Style.font.caption
+          text: clashWith ? "\u{F0026}  " + view.strings.t("conflict.with").arg(clashWith.join(", ")) : ""
         }
       }
       Row {

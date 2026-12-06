@@ -204,3 +204,49 @@ test("uses24h reads clock formats", () => {
   assert.equal(M.uses24h("h:mm AP"), false)
   assert.equal(M.uses24h("dddd"), null)
 })
+
+test("meetingKind tells online from in person", () => {
+  assert.equal(M.meetingKind({ joinUrl: "https://meet.google.com/x" }), "online")
+  assert.equal(M.meetingKind({ joinUrl: "", location: "Reunión de Microsoft Teams" }), "online")
+  assert.equal(M.meetingKind({ joinUrl: "", location: "Avenida Francisco de Villagra 327" }), "place")
+  assert.equal(M.meetingKind({ joinUrl: "", location: "" }), "")
+})
+
+test("conflicts finds overlapping confirmed events, not holds or maybes", () => {
+  const ev = M.parseWeek(week([
+    raw("A", local(2026, 12, 14, 16), local(2026, 12, 14, 17)),
+    raw("B", local(2026, 12, 14, 16, 30), local(2026, 12, 14, 17, 30)),
+    raw("C", local(2026, 12, 14, 18), local(2026, 12, 14, 19)),
+    raw("Maybe", local(2026, 12, 14, 18), local(2026, 12, 14, 19), { attendance_status: "maybe" }),
+    raw("Hold", local(2026, 12, 14, 0), local(2026, 12, 14, 23))
+  ])).events
+  const c = M.conflicts(ev)
+  const id = t => ev.find(e => e.title === t).id
+  assert.deepEqual(c[id("A")], ["B"])
+  assert.deepEqual(c[id("B")], ["A"])
+  assert.equal(c[id("C")], undefined)
+  assert.equal(c[id("Hold")], undefined)
+})
+
+test("dayStrip spans meeting hours and the day's events", () => {
+  const hours = M.meetingHours({})
+  const ev = M.parseWeek(week([
+    raw("Early", local(2026, 12, 7, 8), local(2026, 12, 7, 9)),
+    raw("Mid", local(2026, 12, 7, 12), local(2026, 12, 7, 13))
+  ])).events
+  const s = M.dayStrip(ev, local(2026, 12, 7), hours, local(2026, 12, 7, 13))
+  assert.equal(M.hm(s.from), "08:00"); assert.equal(M.hm(s.to), "18:00")
+  assert.equal(s.segments.length, 2)
+  assert.equal(s.segments[0].a, 0)
+  assert.ok(Math.abs(s.bandA - 0.2) < 1e-9)
+  assert.ok(Math.abs(s.now - 0.5) < 1e-9)
+})
+
+test("nextEventAfter and upcoming", () => {
+  const ev = M.parseWeek(week([
+    raw("Now", local(2026, 12, 7, 12), local(2026, 12, 7, 13)),
+    raw("Later", local(2026, 12, 8, 10), local(2026, 12, 8, 11))
+  ])).events
+  assert.equal(M.nextEventAfter(ev, local(2026, 12, 7, 12, 30)).title, "Later")
+  assert.deepEqual(M.upcoming(ev, local(2026, 12, 7, 12, 30)).map(e => e.title), ["Now", "Later"])
+})

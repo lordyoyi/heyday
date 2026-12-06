@@ -33,5 +33,7 @@
   "week.pick": "予定をクリックすると詳細が表示されます。",
   "duration.min": "%1分",
   "duration.h": "%1時間",
-  "duration.hm": "%1時間%2分"
+  "duration.hm": "%1時間%2分",
+  "conflict.with": "%1と重複",
+  "next.after": "次: %1"
 }

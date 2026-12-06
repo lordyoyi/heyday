@@ -104,7 +104,64 @@ Column {
     iconComponent: Component { DateTile { dayMs: Model.dayStart(view.nowMs) } }
   }
 
-  Item { width: 1; height: Style.space(6) }
+  // Today as a strip: meeting hours lit, meetings in their calendar's color, a tick at now.
+  Item {
+    id: strip
+    readonly property var day: view.widget ? Model.dayStrip(view.events, view.nowMs, view.hours, view.nowMs) : null
+    visible: !!day && !!view.service && view.service.loaded && (day.segments.length > 0 || day.bandB > day.bandA)
+    width: view.width
+    height: visible ? Style.space(30) : Style.space(4)
+    readonly property real trackY: Style.space(10)
+    readonly property real trackH: Style.space(8)
+    Rectangle {
+      y: strip.trackY; width: parent.width; height: strip.trackH
+      radius: height / 2
+      color: Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.06)
+    }
+    Rectangle {
+      visible: !!strip.day && strip.day.bandB > strip.day.bandA
+      x: strip.day ? strip.day.bandA * strip.width : 0
+      y: strip.trackY
+      width: strip.day ? (strip.day.bandB - strip.day.bandA) * strip.width : 0
+      height: strip.trackH
+      color: Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.10)
+    }
+    Repeater {
+      model: strip.day ? strip.day.segments : []
+      Rectangle {
+        required property var modelData
+        readonly property color c: view.widget.colorFor(modelData.event)
+        x: modelData.a * strip.width + 1
+        y: strip.trackY
+        width: Math.max(2, (modelData.b - modelData.a) * strip.width - 2)
+        height: strip.trackH
+        radius: Math.min(height / 2, Style.space(2))
+        color: modelData.event.tentative ? "transparent" : Qt.rgba(c.r, c.g, c.b, modelData.event.end <= view.nowMs ? 0.45 : 0.95)
+        border.width: modelData.event.tentative ? 1 : (view.widget.clashes[modelData.event.id] ? Math.max(1, Style.space(1.5)) : 0)
+        border.color: modelData.event.tentative ? c : Commons.Color.urgent
+      }
+    }
+    Rectangle {
+      visible: !!strip.day && strip.day.now >= 0
+      x: strip.day ? strip.day.now * strip.width - width / 2 : 0
+      y: strip.trackY - Style.space(4)
+      width: Math.max(2, Style.space(2)); height: strip.trackH + Style.space(8)
+      radius: width / 2
+      color: view.accent
+    }
+    PlainText {
+      anchors.left: parent.left
+      y: strip.trackY + strip.trackH + Style.space(2)
+      text: strip.day && view.widget ? view.widget.hourLabel(strip.day.from) : ""
+      color: view.dim; font.pixelSize: Math.round(Style.font.caption * 0.9)
+    }
+    PlainText {
+      anchors.right: parent.right
+      y: strip.trackY + strip.trackH + Style.space(2)
+      text: strip.day && view.widget ? view.widget.hourLabel(strip.day.to) : ""
+      color: view.dim; font.pixelSize: Math.round(Style.font.caption * 0.9)
+    }
+  }
 
   // Signed out / CLI missing
   Column {
@@ -173,14 +230,28 @@ Column {
         }
       }
 
-      PlainText {
+      Column {
         visible: dayColumn.rows.length === 0
-        text: view.service && !view.service.loaded ? view.t("status.loading") : view.t("nothing")
-        color: view.dim
-        font.pixelSize: Style.font.body
         leftPadding: Style.space(8)
         topPadding: Style.space(6)
         bottomPadding: Style.space(6)
+        spacing: Style.space(2)
+        readonly property var after: view.service && view.service.loaded && dayColumn.index === view.days.length - 1
+          ? Model.nextEventAfter(view.events, Model.addDays(dayColumn.modelData, 1)) : null
+        PlainText {
+          text: view.service && !view.service.loaded ? view.t("status.loading") : view.t("nothing")
+          color: view.dim
+          font.pixelSize: Style.font.body
+        }
+        PlainText {
+          visible: !!parent.after
+          width: view.width - Style.space(16)
+          elide: Text.ElideRight
+          text: parent.after ? view.strings.t("next.after").arg(view.widget.weekday(parent.after.start, true) + " " + view.widget.monthDay(parent.after.start) + ", " + view.widget.time(parent.after.start) + " · " + parent.after.title) : ""
+          color: view.dim
+          opacity: 0.8
+          font.pixelSize: Style.font.caption
+        }
       }
 
       Repeater {
@@ -266,8 +337,19 @@ Column {
             if (!rowItem.row.past && !rowItem.row.current && !rowItem.ev.allDay && rowItem.ev.start - view.nowMs < 3 * Model.HOUR && rowItem.ev.start > view.nowMs)
               parts.push(view.strings.t("bar.in").arg(view.widget.dur((rowItem.ev.start - view.nowMs) / Model.MINUTE)))
             if (rowItem.row.current) parts.push(view.strings.t("bar.left").arg(view.widget.dur((rowItem.ev.end - view.nowMs) / Model.MINUTE)))
-            return parts.join(" · ")
+            var kind = Model.meetingKind(rowItem.ev)
+            return (kind === "online" ? "\u{F0BDC}  " : kind === "place" ? "\u{F07D9} " : "") + parts.join(" · ")
           }
+        }
+        PlainText {
+          readonly property var clashWith: rowItem.ev && !rowItem.row.past ? view.widget.clashes[rowItem.ev.id] : null
+          visible: !!clashWith
+          width: parent.width
+          leftPadding: Style.space(14)
+          elide: Text.ElideRight
+          color: Commons.Color.urgent
+          font.pixelSize: Style.font.caption
+          text: clashWith ? "\u{F0026}  " + view.strings.t("conflict.with").arg(clashWith.join(", ")) : ""
         }
       }
 

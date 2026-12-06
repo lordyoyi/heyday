@@ -34,5 +34,7 @@
   "week.pick": "Clique em um evento para ver os detalhes.",
   "duration.min": "%1 min",
   "duration.h": "%1 h",
-  "duration.hm": "%1 h %2 min"
+  "duration.hm": "%1 h %2 min",
+  "conflict.with": "conflita com %1",
+  "next.after": "a seguir: %1"
 }

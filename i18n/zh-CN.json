@@ -33,5 +33,7 @@
   "week.pick": "点击日程查看详情。",
   "duration.min": "%1 分钟",
   "duration.h": "%1 小时",
-  "duration.hm": "%1 小时 %2 分钟"
+  "duration.hm": "%1 小时 %2 分钟",
+  "conflict.with": "与 %1 冲突",
+  "next.after": "接下来：%1"
 }

@@ -34,5 +34,7 @@
   "week.pick": "Klik op een afspraak voor de details.",
   "duration.min": "%1 min",
   "duration.h": "%1 u",
-  "duration.hm": "%1 u %2 min"
+  "duration.hm": "%1 u %2 min",
+  "conflict.with": "overlapt met %1",
+  "next.after": "hierna: %1"
 }

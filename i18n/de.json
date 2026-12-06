@@ -34,5 +34,7 @@
   "week.pick": "Klicke auf einen Termin, um die Details zu sehen.",
   "duration.min": "%1 Min.",
   "duration.h": "%1 Std.",
-  "duration.hm": "%1 Std. %2 Min."
+  "duration.hm": "%1 Std. %2 Min.",
+  "conflict.with": "überschneidet sich mit %1",
+  "next.after": "als Nächstes: %1"
 }

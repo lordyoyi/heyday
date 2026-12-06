@@ -44,7 +44,31 @@ BarWidget {
     lookaheadMinutes: Number(setting("lookaheadMinutes", 180)),
     soonMinutes: Number(setting("soonMinutes", 15))
   })
-  readonly property var current: info.event
+  // Scrolling over the widget steps through what's coming; it snaps back after a few seconds.
+  readonly property var coming: Model.upcoming(events, nowMs, 15)
+  property int peek: -1
+  readonly property var peekEvent: peek >= 0 && peek < coming.length ? coming[peek] : null
+  readonly property string shownKind: peekEvent ? "peek" : info.kind
+  readonly property var current: peekEvent || info.event
+  // Overlapping confirmed events, id -> titles: marked in the card and the week.
+  readonly property var clashes: Model.conflicts(events)
+
+  function baseIndex() {
+    if (!info.event) return -1
+    for (var i = 0; i < coming.length; i++) if (coming[i].id === info.event.id) return i
+    return -1
+  }
+  property real _wheel: 0
+  function step(dir) {
+    if (coming.length === 0) return
+    var base = baseIndex()
+    var at = peek >= 0 ? peek : base
+    var next = at + dir
+    if (next <= base || next < 0) peek = -1
+    else peek = Math.min(next, coming.length - 1)
+    peekReset.restart()
+  }
+  Timer { id: peekReset; interval: 4000; onTriggered: root.peek = -1 }
   readonly property bool showEmoji: String(setting("emoji", "auto")) !== "hide"
   readonly property real maxTitleWidth: Style.space(Number(setting("maxTitleWidth", 220)))
 
@@ -88,8 +112,16 @@ BarWidget {
     return span(event.start, event.end)
   }
 
+  function whenShort(ms) {
+    var day = Model.dayStart(ms), today = Model.dayStart(nowMs)
+    if (day === today) return time(ms)
+    if (day === Model.addDays(today, 1)) return strings.t("tomorrow") + " " + time(ms)
+    return weekday(ms, false) + " " + dayNumber(ms) + " " + time(ms)
+  }
+
   function extraText() {
     if (!current) return ""
+    if (shownKind === "peek") return "· " + (peek + 1) + "/" + coming.length
     if (info.kind === "soon") return "· " + strings.t("bar.in").arg(root.dur(info.minutesToStart))
     if (info.kind === "join") return strings.t("join") + " ↗"
     if (info.kind === "now") return "· " + strings.t("bar.left").arg(root.dur(info.minutesLeft))
@@ -101,7 +133,7 @@ BarWidget {
     if (service.cliMissing) return strings.t("status.cliMissing")
     if (service.signedOut) return strings.t("status.signedOut")
     if (!current) return strings.t("bar.nothingSoon")
-    return current.title + "\n" + rangeText(current)
+    return current.title + "\n" + (shownKind === "peek" ? whenShort(current.start) + "–" + time(current.end) : rangeText(current))
       + (current.calendarName ? " · " + current.calendarName : "")
   }
 
@@ -117,6 +149,14 @@ BarWidget {
   readonly property bool opened: popupOpen
   function open() { if (!popupOpen) toggle() }
   function openWeek() { if (!popupOpen) toggle(); mode = "week" }
+  // Open the week the event falls in, with it picked.
+  function showInWeek(event) {
+    if (!event) return
+    if (!popupOpen) toggle()
+    weekOffset = Math.round((Model.weekStart(event.start) - Model.weekStart(nowMs)) / (7 * Model.DAY))
+    selectedId = event.id
+    mode = "week"
+  }
   function refresh() { if (service) service.refresh() }
 
   // omarchy-shell rodrigo.hey-calendar toggle|open|week|close|refresh
@@ -128,14 +168,15 @@ BarWidget {
     function close(): void { root.close() }
     function refresh(): void { root.refresh() }
     // Screenshots and demos: pretend it is this local time ("2026-12-07T12:20"); "" goes back to now.
+    function step(dir: int): void { root.step(dir) }
     function preview(when: string): void {
       var ms = when === "" ? 0 : Date.parse(when)
       root.previewNowMs = isFinite(ms) ? ms : 0
     }
   }
 
-  readonly property bool joinState: info.kind === "join"
-  readonly property bool soonState: info.kind === "soon"
+  readonly property bool joinState: shownKind === "join"
+  readonly property bool soonState: shownKind === "soon"
   readonly property color pillFg: joinState ? cardBg : barFg
 
   implicitWidth: pill.width + Style.space(8)
@@ -145,9 +186,10 @@ BarWidget {
     id: pill
     anchors.centerIn: parent
     height: Math.min(root.barSize - Style.space(4), Style.space(22))
-    width: barRow.implicitWidth + (root.joinState || root.soonState ? Style.space(16) : Style.space(6))
+    width: barRow.implicitWidth + (root.joinState || root.soonState || root.shownKind === "peek" ? Style.space(16) : Style.space(6))
     radius: Math.min(height / 2, Math.max(3, Style.cornerRadius))
-    color: root.joinState ? root.accent : (root.soonState ? root.alpha(root.accent, 0.28) : "transparent")
+    color: root.joinState ? root.accent : (root.soonState ? root.alpha(root.accent, 0.28)
+      : (root.shownKind === "peek" ? root.alpha(root.barFg, 0.10) : "transparent"))
     Behavior on color { ColorAnimation { duration: Style.duration(180) } }
 
     Row {
@@ -185,9 +227,9 @@ BarWidget {
 
       Text {
         textFormat: Text.PlainText
-        visible: !root.vertical && info.kind === "next"
+        visible: !root.vertical && (root.shownKind === "next" || root.shownKind === "peek")
         anchors.verticalCenter: parent.verticalCenter
-        text: root.current ? root.time(root.current.start) : ""
+        text: !root.current ? "" : (root.shownKind === "peek" ? root.whenShort(root.current.start) : root.time(root.current.start))
         color: Qt.darker(root.pillFg, 1.3)
         font.family: root.bar ? root.bar.fontFamily : Style.font.family
         font.pixelSize: Style.font.body
@@ -215,10 +257,11 @@ BarWidget {
         font.family: root.bar ? root.bar.fontFamily : Style.font.family
         font.pixelSize: Style.font.body
         font.bold: root.joinState || root.soonState
+        opacity: root.shownKind === "peek" ? 0.6 : 1
       }
 
       Rectangle {
-        visible: !root.vertical && info.kind === "now"
+        visible: !root.vertical && root.shownKind === "now"
         anchors.verticalCenter: parent.verticalCenter
         width: Style.space(32); height: Math.max(2, Style.space(3)); radius: height / 2
         color: root.alpha(root.barFg, 0.2)
@@ -238,7 +281,17 @@ BarWidget {
     onClicked: function(mouse) {
       if (mouse.button === Qt.MiddleButton) { if (root.service) root.service.refresh(); return }
       if (mouse.button === Qt.LeftButton && root.joinState && root.service) { root.service.join(root.current); return }
+      if (root.peekEvent) { var picked = root.peekEvent; root.peek = -1; root.showInWeek(picked); return }
       root.toggle()
+    }
+    onWheel: function(wheel) {
+      var d = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : -wheel.angleDelta.x
+      root._wheel += d
+      while (Math.abs(root._wheel) >= 120) {
+        var dir = root._wheel < 0 ? 1 : -1
+        root._wheel += dir * 120
+        root.step(dir)
+      }
     }
     onEntered: if (root.bar) root.bar.showTooltip(root, root.tooltip())
     onExited: if (root.bar) root.bar.hideTooltip(root)

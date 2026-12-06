@@ -34,5 +34,7 @@
   "week.pick": "Haz clic en una cita para ver el detalle.",
   "duration.min": "%1 min",
   "duration.h": "%1 h",
-  "duration.hm": "%1 h %2 min"
+  "duration.hm": "%1 h %2 min",
+  "conflict.with": "se cruza con %1",
+  "next.after": "lo próximo: %1"
 }

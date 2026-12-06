@@ -430,6 +430,94 @@ function agendaRows(events, dayMs, nowMs, hours) {
   return items
 }
 
+// ---------- what kind of meeting, and clashes ----------
+
+// "online" (a meeting link, or a location that names a video service),
+// "place" (an address or room), or "" when HEY says nothing.
+function meetingKind(event) {
+  if (!event) return ""
+  if (event.joinUrl) return "online"
+  var loc = String(event.location || "")
+  if (loc === "") return ""
+  if (/teams|google meet|meet\.google|zoom|webex|riverside|whereby|jitsi|online|virtual|videollamada|videoconf/i.test(loc)) return "online"
+  return "place"
+}
+
+// Confirmed, timed events that overlap another one: id -> [titles it clashes with].
+// Day-long blocks (12 h or more) are holds, not clashes.
+function conflicts(events) {
+  var list = []
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    if (e.allDay || e.tentative || e.end <= e.start || e.end - e.start >= 12 * HOUR) continue
+    list.push(e)
+  }
+  list.sort(function(a, b) { return a.start - b.start })
+  var out = {}
+  for (var j = 0; j < list.length; j++) {
+    for (var k = j + 1; k < list.length && list[k].start < list[j].end; k++) {
+      var a = list[j], b = list[k]
+      ;(out[a.id] = out[a.id] || []).push(b.title)
+      ;(out[b.id] = out[b.id] || []).push(a.title)
+    }
+  }
+  return out
+}
+
+// The first timed event that starts at or after `ms`, or null.
+function nextEventAfter(events, ms) {
+  var best = null
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    if (e.allDay || e.start < ms) continue
+    if (!best || e.start < best.start) best = e
+  }
+  return best
+}
+
+// Timed events still to come or under way, soonest first.
+function upcoming(events, nowMs, limit) {
+  var out = []
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    if (!e.allDay && e.end > nowMs) out.push(e)
+  }
+  out.sort(function(a, b) { return a.start - b.start })
+  return out.slice(0, limit || 20)
+}
+
+// One day as a strip: meeting hours widened to fit the day's events, with the
+// busy stretches, the meeting band and "now" as fractions of its width.
+function dayStrip(events, dayMs, hours, nowMs) {
+  var day = dayStart(dayMs)
+  var list = eventsOnDay(events, day)
+  var first = hours.start, last = hours.end
+  for (var i = 0; i < list.length; i++) {
+    var e = list[i]
+    if (e.allDay) continue
+    first = Math.min(first, Math.max(0, (Math.max(e.start, day) - day) / MINUTE))
+    last = Math.max(last, Math.min(24 * 60, (Math.min(e.end, addDays(day, 1)) - day) / MINUTE))
+  }
+  first = Math.floor(first / 60) * 60
+  last = Math.ceil(last / 60) * 60
+  var from = day + first * MINUTE, to = day + last * MINUTE, span = to - from
+  var segments = []
+  for (var j = 0; j < list.length; j++) {
+    var ev = list[j]
+    if (ev.allDay) continue
+    var a = Math.max(ev.start, from), b = Math.min(ev.end, to)
+    if (b <= a) continue
+    segments.push({ event: ev, a: (a - from) / span, b: (b - from) / span })
+  }
+  var meetingDay = isMeetingDay(day, hours)
+  return {
+    from: from, to: to, segments: segments,
+    bandA: meetingDay ? (day + hours.start * MINUTE - from) / span : 0,
+    bandB: meetingDay ? (day + hours.end * MINUTE - from) / span : 0,
+    now: nowMs >= from && nowMs <= to ? (nowMs - from) / span : -1
+  }
+}
+
 // ---------- the week ----------
 
 // Lays out one day's timed events into side-by-side lanes where they
@@ -606,6 +694,6 @@ if (typeof module !== "undefined") {
     freeMinutes: freeMinutes, busyMinutes: busyMinutes, agendaRows: agendaRows, layoutDay: layoutDay,
     spanningItems: spanningItems, visibleHours: visibleHours, themeSlot: themeSlot, parseColors: parseColors,
     calendarColor: calendarColor, visibleEvents: visibleEvents, weekCommand: weekCommand,
-    watchCommand: watchCommand, watchLine: watchLine, joinLabel: joinLabel, isMeetingDay: isMeetingDay
+    watchCommand: watchCommand, watchLine: watchLine, meetingKind: meetingKind, conflicts: conflicts, nextEventAfter: nextEventAfter, upcoming: upcoming, dayStrip: dayStrip, joinLabel: joinLabel, isMeetingDay: isMeetingDay
   }
 }
