@@ -99,5 +99,21 @@
   "zone.late": "laat daar",
   "hold.agenda": "vastgehouden, wacht op antwoord",
   "proposal.releasing": "Vrijgeven in HEY…",
-  "status.demo": "Demoweek: niets gaat naar HEY"
+  "status.demo": "Demoweek: niets gaat naar HEY",
+  "setup.meta": "Nog niet verbonden met HEY",
+  "setup.title": "HEY verbinden",
+  "setup.introMissing": "Heyday toont je HEY-agenda. Daarvoor zijn drie dingen nodig:",
+  "setup.introSignedOut": "De HEY CLI is geïnstalleerd maar niet aangemeld. Nog één stap:",
+  "setup.account": "Een HEY-account",
+  "setup.open": "Openen",
+  "setup.cli": "De HEY CLI",
+  "setup.copy": "Kopiëren",
+  "setup.copied": "Gekopieerd",
+  "setup.signIn": "Aanmelden",
+  "setup.hint": "Voer de opdrachten uit in een terminal. Heyday merkt vanzelf wanneer ze klaar zijn.",
+  "setup.hintSignedOut": "Aanmelden opent een terminal. Heyday merkt vanzelf wanneer je bent aangemeld.",
+  "setup.tryDemo": "Demo proberen",
+  "setup.guide": "Installatiegids",
+  "setup.tooltip": "Heyday: verbind HEY om je agenda te zien",
+  "demo.exit": "Demo verlaten"
 }

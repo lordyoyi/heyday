@@ -34,9 +34,11 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
 
 1. **Nunca crear eventos de prueba en el HEY real de Rodrigo.** Para probar:
    `demo true` (semana inventada, no lee ni escribe HEY ni el archivo de
-   propuestas), `preview <fecha>` para fingir la hora, y los IPC `pick`,
-   `zone`, `compose` para armar selecciones sin hacer clic. Al terminar:
-   `demo false` y `preview ""`.
+   propuestas), `preview <fecha>` para fingir la hora, `setup missing|signedout`
+   para ver la tarjeta de configuración, y los IPC `pick`, `zone`, `compose`
+   para armar selecciones sin hacer clic. Al terminar: `demo false`,
+   `preview ""` y `setup ""`. Las capturas en modo real muestran el calendario
+   del usuario: borrarlas del scratchpad.
 2. **Nunca presionar Confirm en una propuesta falsa** (un `proposals.json`
    inventado con `eventId` vacío): sin evento que mover, cae en crear uno real.
 3. **Solo se borra un apartado si HEY, consultado en ese momento, lo tiene en
@@ -53,7 +55,12 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
    línea que se llena en los últimos 10 minutos y el brillo al empezar).
 6. Todo texto que viene de HEY se muestra como `Text.PlainText`. Sin
    peticiones de red propias: todo pasa por el comando `hey` del usuario.
-7. El envío o cualquier cambio en el marketplace (issues en
+7. **Heyday nunca instala nada.** Si falta `hey` o la sesión, la tarjeta de
+   configuración enlaza a hey.com y deja los comandos listos para copiar; el
+   usuario los corre. (Decisión del usuario, 0.6.0: además evita sumar
+   capacidades que el marketplace tenga que revisar.) El botón Sign in solo
+   abre `hey auth login` en una terminal.
+8. El envío o cualquier cambio en el marketplace (issues en
    `omacom/omarchy-plugin-marketplace`) se muestra completo al usuario y se
    hace **solo con su aprobación explícita**.
 
@@ -120,6 +127,9 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
 - Capturas: en un workspace vacío, comprobando `hyprctl activeworkspace -j`
   justo antes de cada `grim`; si no, sale la terminal (privada) detrás.
 - No correr `omarchy-pkg-add --help`: intenta sudo.
+- **Los argumentos `bool` de IPC no sirven:** `omarchy-shell` convierte
+  cualquier palabra en `true` ("false" incluido). Hasta 0.6.0 `demo false` no
+  apagaba nada. Usar `string` y comparar el texto.
 - El análisis de seguridad del marketplace marca `package-manager` por la línea
   `omarchy pkg add hey-cli` del README. Es documentación, no código; el bot
   mismo dice que no hay que cambiar nada. No reescribir el README para
@@ -132,6 +142,16 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
   igual; el crash se confirma solo cuando el monitor vuelva a reconectarse.
   Comentado en omacom/omarchy#20320 (prometimos avisar si vuelve a pasar).
 - **v0.5.1** publicada; repo público; CI en verde.
+- **0.6.0 en la rama `onboarding`** (rebasada sobre 0.5.2, sin publicar en
+  `main`): tarjeta de configuración (falta `hey` / sin sesión), probar la
+  demo desde ahí, salir
+  de la demo, arreglo de `demo false`. Probada en pantalla con `setup` y
+  `demo`; lo que no se probó: el paso real de "sin hey" a "con hey" (no se
+  desinstala nada del usuario) y el botón Copiar (mismo mecanismo que la
+  tecla c). **El Zenbook corre esta rama** (la carpeta del plugin es el
+  checkout). Plan: cuando el marketplace apruebe 0.5.1, unir a `main`, y pedir
+  la verificación de la versión nueva con el formulario "Plugin verification"
+  (opción newer upstream commit), mostrándoselo al usuario antes.
 - Probado contra HEY real por el usuario (en 0.5.0): Propose, Release all,
   Confirm. **El camino nuevo de 0.5.1** (leer la semana antes de borrar,
   confirmar antes de liberar) solo está probado con un HEY falso en los tests:

@@ -152,6 +152,13 @@ website too.
 Everything else it uses (`timedatectl`, `zdump`, `setpriv`, `timeout`) ships
 with every Omarchy install.
 
+If something is missing, Heyday says so instead of showing an empty calendar:
+the card lists what's needed, with a link to HEY and the commands ready to
+copy, and moves on by itself once they're done. Heyday never installs
+anything; you run the commands.
+
+<img src="docs/setup.png" alt="The setup card: a HEY account, the HEY CLI and signing in, with Try the demo and Setup guide" width="440">
+
 ## Install
 
 ```bash
@@ -160,9 +167,10 @@ omarchy plugin add https://github.com/lordyoyi/heyday.git --enable
 
 It asks where in the bar to put it (it suggests next to the clock).
 
-**Try it before connecting HEY.** The demo shows an invented week and a
-proposal; nothing is read from or written to HEY, and the agenda's footer says
-*Demo week* while it's on:
+**Try it before connecting HEY.** *Try the demo* on the setup card (or the
+command below) shows an invented week and a proposal; nothing is read from or
+written to HEY, the agenda's footer says *Demo week* while it's on, and *Exit
+demo* ends it:
 
 ```bash
 omarchy-shell io.github.lordyoyi.heyday demo true    # and: demo false
@@ -242,6 +250,7 @@ welcome.
 TZ=America/Santiago node --test tests/*.test.js   # the logic: parsing, free time, holds, zones, messages
 omarchy restart shell                    # after editing QML
 omarchy-shell io.github.lordyoyi.heyday preview 2026-12-07T10:50   # pretend it's that time; preview "" to stop
+omarchy-shell io.github.lordyoyi.heyday setup missing               # show the setup card (or signedout); setup "" to stop
 ```
 
 `Model.js` is plain JavaScript with no Qt in it, so Node tests it.

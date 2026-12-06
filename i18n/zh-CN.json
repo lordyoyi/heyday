@@ -93,5 +93,21 @@
   "zone.late": "当地较晚",
   "hold.agenda": "已保留，等待回复",
   "proposal.releasing": "正在 HEY 中释放…",
-  "status.demo": "演示周：不会写入 HEY"
+  "status.demo": "演示周：不会写入 HEY",
+  "setup.meta": "尚未连接 HEY",
+  "setup.title": "连接 HEY",
+  "setup.introMissing": "Heyday 显示你的 HEY 日历，需要三样东西：",
+  "setup.introSignedOut": "HEY CLI 已安装，但尚未登录。还差一步：",
+  "setup.account": "一个 HEY 账户",
+  "setup.open": "打开",
+  "setup.cli": "HEY CLI",
+  "setup.copy": "复制",
+  "setup.copied": "已复制",
+  "setup.signIn": "登录",
+  "setup.hint": "在终端里运行这些命令。完成后 Heyday 会自动发现。",
+  "setup.hintSignedOut": "登录会打开一个终端。登录完成后 Heyday 会自动发现。",
+  "setup.tryDemo": "试用演示",
+  "setup.guide": "设置指南",
+  "setup.tooltip": "Heyday：连接 HEY 以查看你的日历",
+  "demo.exit": "退出演示"
 }

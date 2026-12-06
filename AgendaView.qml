@@ -44,7 +44,8 @@ Column {
   // Under today's date: how full the day is and what comes next.
   readonly property string heroMeta: {
     if (!service || !widget) return ""
-    if (!service.loaded) return t("status.loading")
+    if (service.needsSetup) return t("setup.meta")
+    if (!service.ready) return t("status.loading")
     var today = Model.dayStart(nowMs)
     var summary = daySummary(today)
     var next = null
@@ -108,7 +109,7 @@ Column {
   Item {
     id: strip
     readonly property var day: view.widget ? Model.dayStrip(view.events, view.nowMs, view.hours, view.nowMs) : null
-    visible: !!day && !!view.service && view.service.loaded && (day.segments.length > 0 || day.bandB > day.bandA)
+    visible: !!day && !!view.service && view.service.ready && !view.service.needsSetup && (day.segments.length > 0 || day.bandB > day.bandA)
     width: view.width
     height: visible ? Style.space(30) : Style.space(4)
     readonly property real trackY: Style.space(10)
@@ -163,28 +164,153 @@ Column {
     }
   }
 
-  // Signed out / CLI missing
-  Column {
+  // Setup: what Heyday needs, step by step. It never installs anything: links
+  // open in the browser, commands are copied for the person to run.
+  component SetupStep: Item {
+    id: step
+    property int number: 1
+    property bool done: false
+    property string label: ""
+    property string detail: ""
+    property string actionText: ""
+    property string actionIcon: ""
+    signal action()
     width: view.width
-    spacing: Style.space(8)
-    visible: !!view.service && (view.service.signedOut || view.service.cliMissing)
+    height: Math.max(stepText.implicitHeight, stepButton.implicitHeight) + Style.space(6)
+    Rectangle {
+      id: badge
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(22); height: width; radius: width / 2
+      color: step.done ? view.accent : "transparent"
+      border.width: step.done ? 0 : Math.max(1, Style.space(1.5))
+      border.color: view.dim
+      PlainText {
+        anchors.centerIn: parent
+        text: step.done ? "\u{F012C}" : String(step.number)
+        color: step.done ? Commons.Color.popups.background : view.dim
+        font.pixelSize: Style.font.caption
+        font.bold: true
+      }
+    }
+    Column {
+      id: stepText
+      anchors.left: badge.right
+      anchors.leftMargin: Style.space(10)
+      anchors.right: stepButton.left
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(1)
+      PlainText {
+        width: parent.width
+        text: step.label
+        font.pixelSize: Style.font.body
+        color: step.done ? view.dim : view.fg
+        elide: Text.ElideRight
+      }
+      PlainText {
+        width: parent.width
+        visible: step.detail !== ""
+        text: step.detail
+        font.pixelSize: Style.font.caption
+        color: view.dim
+        elide: Text.ElideRight
+      }
+    }
+    Button {
+      id: stepButton
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      visible: !step.done && step.actionText !== ""
+      iconText: step.actionIcon
+      text: step.actionText
+      bordered: true
+      onClicked: step.action()
+    }
+  }
+
+  Column {
+    id: setup
+    width: view.width
+    spacing: Style.space(6)
+    visible: !!view.service && view.service.needsSetup
+    property string copied: ""   // which command was just copied
+    Timer { id: copiedTimer; interval: 2000; onTriggered: setup.copied = "" }
+    function copy(which, text) {
+      if (view.widget) view.widget.copyText(text)
+      setup.copied = which
+      copiedTimer.restart()
+    }
+
+    Item { width: 1; height: Style.space(4) }
+    PlainText {
+      width: parent.width
+      text: view.t("setup.title")
+      font.pixelSize: Style.font.subtitle
+      font.bold: true
+    }
     PlainText {
       width: parent.width
       wrapMode: Text.WordWrap
-      text: view.service && view.service.cliMissing ? view.t("status.cliMissing") : view.t("status.signedOut")
+      text: view.service && view.service.showMissing ? view.t("setup.introMissing") : view.t("setup.introSignedOut")
       font.pixelSize: Style.font.body
+      color: view.dim
     }
-    Button {
-      visible: !!view.service && view.service.signedOut
-      text: view.t("signIn")
-      bordered: true
-      onClicked: view.service.signIn()
+    Item { width: 1; height: Style.space(2) }
+    SetupStep {
+      number: 1
+      label: view.t("setup.account")
+      detail: "hey.com"
+      actionIcon: "\u{F03CC}"
+      actionText: view.t("setup.open")
+      onAction: view.service.openSignup()
+    }
+    SetupStep {
+      number: 2
+      done: !!view.service && !view.service.showMissing
+      label: view.t("setup.cli")
+      detail: view.service ? view.service.installCommand : ""
+      actionIcon: setup.copied === "install" ? "\u{F012C}" : "\u{F018F}"
+      actionText: setup.copied === "install" ? view.t("setup.copied") : view.t("setup.copy")
+      onAction: setup.copy("install", view.service.installCommand)
+    }
+    SetupStep {
+      number: 3
+      label: view.t("setup.signIn")
+      detail: view.service ? view.service.signInCommand : ""
+      readonly property bool canSignIn: !!view.service && !view.service.showMissing
+      actionIcon: canSignIn ? "\u{F0339}" : (setup.copied === "login" ? "\u{F012C}" : "\u{F018F}")
+      actionText: canSignIn ? view.t("signIn") : (setup.copied === "login" ? view.t("setup.copied") : view.t("setup.copy"))
+      onAction: canSignIn ? view.service.signIn() : setup.copy("login", view.service.signInCommand)
+    }
+    PlainText {
+      width: parent.width
+      wrapMode: Text.WordWrap
+      text: view.service && view.service.showMissing ? view.t("setup.hint") : view.t("setup.hintSignedOut")
+      font.pixelSize: Style.font.caption
+      color: view.dim
+    }
+    Item { width: 1; height: Style.space(2) }
+    Row {
+      spacing: Style.space(6)
+      Button {
+        iconText: "\u{F040D}"
+        text: view.t("setup.tryDemo")
+        selected: true
+        bordered: true
+        onClicked: view.service.setDemo(true)
+      }
+      Button {
+        iconText: "\u{F14F7}"
+        text: view.t("setup.guide")
+        bordered: true
+        onClicked: view.service.openGuide()
+      }
     }
   }
 
   // Days
   Repeater {
-    model: view.service && (view.service.signedOut || view.service.cliMissing) ? [] : view.days
+    model: view.service && view.service.needsSetup ? [] : view.days
 
     Column {
       id: dayColumn
@@ -236,10 +362,10 @@ Column {
         topPadding: Style.space(6)
         bottomPadding: Style.space(6)
         spacing: Style.space(2)
-        readonly property var after: view.service && view.service.loaded && dayColumn.index === view.days.length - 1
+        readonly property var after: view.service && view.service.ready && dayColumn.index === view.days.length - 1
           ? Model.nextEventAfter(view.events, Model.addDays(dayColumn.modelData, 1)) : null
         PlainText {
-          text: view.service && !view.service.loaded ? view.t("status.loading") : view.t("nothing")
+          text: view.service && !view.service.ready ? view.t("status.loading") : view.t("nothing")
           color: view.dim
           font.pixelSize: Style.font.body
         }
@@ -439,13 +565,14 @@ Column {
     }
   }
 
-  // Footer
-  Item { width: 1; height: Style.space(6) }
-  Rectangle { width: view.width; height: 1; color: Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.12) }
-  Item { width: 1; height: Style.space(4) }
+  // Footer (none while setting up: the setup card has its own buttons)
+  Item { width: 1; height: Style.space(6); visible: !!view.service && !view.service.needsSetup }
+  Rectangle { width: view.width; height: 1; color: Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.12); visible: !!view.service && !view.service.needsSetup }
+  Item { width: 1; height: Style.space(4); visible: !!view.service && !view.service.needsSetup }
   Item {
     width: view.width
     height: footerButtons.implicitHeight
+    visible: !!view.service && !view.service.needsSetup
   Row {
     id: footerButtons
     spacing: Style.space(6)
@@ -460,7 +587,15 @@ Column {
       iconText: "\u{F03CC}"
       text: view.t("openHey")
       bordered: true
+      visible: !!view.service && !view.service.demo
       onClicked: { if (view.service) view.service.openInHey(null); view.widget.close() }
+    }
+    Button {
+      iconText: "\u{F0156}"
+      text: view.t("demo.exit")
+      bordered: true
+      visible: !!view.service && view.service.demo
+      onClicked: view.service.setDemo(false)
     }
   }
 

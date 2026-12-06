@@ -130,8 +130,7 @@ BarWidget {
 
   function tooltip() {
     if (!service) return ""
-    if (service.cliMissing) return strings.t("status.cliMissing")
-    if (service.signedOut) return strings.t("status.signedOut")
+    if (service.needsSetup) return strings.t("setup.tooltip")
     if (!current) return strings.t("bar.nothingSoon")
     return current.title + "\n" + (shownKind === "peek" ? whenShort(current.start) + "–" + time(current.end) : rangeText(current))
       + (current.calendarName ? " · " + current.calendarName : "")
@@ -188,7 +187,10 @@ BarWidget {
     function zone(name: string): void { root.setZone(name === "" ? root.ownZone : name) }
     function join(): void { root.joinNow() }
     // Try Heyday on an invented week (nothing is read from or written to HEY): demo true|false.
-    function demo(on: bool): void { if (root.service) root.service.setDemo(on) }
+    // (A string, not a bool: the shell's IPC turns any word into true, so "false" stayed on.)
+    function demo(on: string): void { if (root.service) root.service.setDemo(/^(true|on|1|yes)$/i.test(String(on).trim())) }
+    // Show a setup step without changing anything: setup missing|signedout ("" to stop).
+    function setup(state: string): void { if (root.service) root.service.setupPreview = (state === "missing" || state === "signedout") ? state : "" }
     // Try the start-of-meeting glow.
     function glow(): void { root.startGlow(root.current) }
     function preview(when: string): void {
@@ -311,10 +313,19 @@ BarWidget {
         visible: !root.current
         anchors.verticalCenter: parent.verticalCenter
         text: "\u{F00ED}"
-        color: root.service && (root.service.lastError !== "" || root.service.signedOut || root.service.cliMissing)
+        // A real error is urgent; setup still to do is not an error.
+        color: root.service && root.service.lastError !== "" && !root.service.needsSetup
           ? Commons.Color.urgent : root.barFg
         font.family: root.bar ? root.bar.fontFamily : Style.font.family
         font.pixelSize: Style.font.icon
+      }
+
+      // Setup still to do: a quiet dot beside the icon (click for the steps).
+      Rectangle {
+        visible: !root.current && !!root.service && root.service.needsSetup
+        anchors.verticalCenter: parent.verticalCenter
+        width: Style.space(6); height: width; radius: width / 2
+        color: root.accent
       }
 
       Text {
@@ -604,6 +615,8 @@ BarWidget {
     close()
   }
 
+  function copyText(text) { Quickshell.clipboardText = String(text || "") }
+
   function copyEvent(e) {
     if (!e) return
     var when = weekday(e.start, false) + " " + monthDay(e.start) + " · " + (e.allDay ? strings.t("allDay") : span(e.start, e.end))
@@ -650,10 +663,13 @@ BarWidget {
     weekOffset = Math.round((Model.weekStart(p.holds[0].start) - Model.weekStart(nowMs)) / (7 * Model.DAY))
   }
 
+  // While HEY isn't set up there is only the setup card, whatever the mode.
+  readonly property string shownMode: service && service.needsSetup ? "agenda" : mode
+
   // Super+Alt+C: agenda, then the week, then closed.
   function cycle() {
     if (!popupOpen) { toggle(); return }
-    if (mode === "agenda") mode = "week"
+    if (mode === "agenda" && !(service && service.needsSetup)) mode = "week"
     else close()
   }
 
@@ -665,14 +681,14 @@ BarWidget {
     open: root.popupOpen
     centerOnBar: false
     focusTarget: keys
-    contentWidth: root.mode === "week" ? popup.fittedContentWidth(Style.space(1320)) : popup.fittedContentWidth(Style.space(440))
+    contentWidth: root.shownMode === "week" ? popup.fittedContentWidth(Style.space(1320)) : popup.fittedContentWidth(Style.space(440))
     contentHeight: popup.fittedContentHeight(keys.implicitHeight)
 
     PanelKeyCatcher {
       id: keys
       width: parent.width
       height: implicitHeight
-      implicitHeight: root.mode === "week" ? weekView.implicitHeight : agendaView.implicitHeight
+      implicitHeight: root.shownMode === "week" ? weekView.implicitHeight : agendaView.implicitHeight
       blocked: root.typing
       onMoveRequested: function(dx, dy) { root.moveSelection(dx, dy) }
       onActivateRequested: root.activateSelection()
@@ -681,7 +697,7 @@ BarWidget {
 
       AgendaView {
         id: agendaView
-        visible: root.mode === "agenda"
+        visible: root.shownMode === "agenda"
         width: parent.width
         widget: root
         strings: strings
@@ -689,7 +705,7 @@ BarWidget {
 
       WeekView {
         id: weekView
-        visible: root.mode === "week"
+        visible: root.shownMode === "week"
         width: parent.width
         widget: root
         strings: strings

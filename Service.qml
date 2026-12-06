@@ -23,6 +23,15 @@ Item {
   property string lastError: ""
   property bool signedOut: false
   property bool cliMissing: false
+  // Nothing to show until HEY is set up: the card shows the setup steps instead.
+  // setupPreview ("missing" | "signedout") shows a step without changing
+  // anything, for screenshots and testing (IPC `setup`).
+  property string setupPreview: ""
+  readonly property bool showMissing: setupPreview === "missing" || (setupPreview === "" && cliMissing)
+  readonly property bool showSignedOut: setupPreview === "signedout" || (setupPreview === "" && signedOut)
+  readonly property bool needsSetup: !demo && (showMissing || showSignedOut)
+  // There is something to draw: HEY's weeks, or the demo's.
+  readonly property bool ready: demo || loaded
   property bool connected: false
   property double lastUpdated: 0
 
@@ -152,6 +161,25 @@ Item {
 
   function signIn() {
     Quickshell.execDetached(["omarchy-launch-floating-terminal-with-presentation", "hey auth login"])
+  }
+
+  // Setup links. Heyday never installs anything: it says what's needed, and
+  // the person does it (the commands are copied, not run).
+  readonly property string signupUrl: "https://www.hey.com/"
+  readonly property string guideUrl: "https://github.com/lordyoyi/heyday#requirements"
+  readonly property string installCommand: "omarchy pkg add hey-cli"
+  readonly property string signInCommand: "hey auth login"
+  function openSignup() { Qt.openUrlExternally(signupUrl) }
+  function openGuide() { Qt.openUrlExternally(guideUrl) }
+
+  // While setup is missing, look again every 20 s, so the card moves on by
+  // itself once hey is installed or signed in. A missing binary fails at once;
+  // a signed-out CLI answers from its own config.
+  Timer {
+    interval: 20000
+    repeat: true
+    running: !root.demo && (root.cliMissing || root.signedOut)
+    onTriggered: if (!root.loading) root.refresh()
   }
 
   // ---- the clock ----
@@ -641,7 +669,8 @@ Item {
   property var _realCalendars: []
   readonly property var demoCalendars: [Model.DEMO_CALENDARS.work, Model.DEMO_CALENDARS.personal, Model.DEMO_CALENDARS.family]
 
-  function setDemo(on) {
+  function setDemo(value) {
+    var on = value === true
     if (on === demo) return
     if (on) {
       _realCalendars = calendars

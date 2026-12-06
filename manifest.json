@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.lordyoyi.heyday",
   "name": "Heyday",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "author": "Rodrigo Rojo",
   "license": "MIT",
   "description": "Unofficial HEY Calendar companion for the Omarchy bar: your next meeting at a glance, today's agenda, and a week view where you propose times that stay held until someone says yes.",

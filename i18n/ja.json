@@ -93,5 +93,21 @@
   "zone.late": "現地は夜",
   "hold.agenda": "仮押さえ・返事待ち",
   "proposal.releasing": "HEYで解放中…",
-  "status.demo": "デモの週：HEYには送信しません"
+  "status.demo": "デモの週：HEYには送信しません",
+  "setup.meta": "HEY にまだ接続していません",
+  "setup.title": "HEY に接続",
+  "setup.introMissing": "Heyday は HEY カレンダーを表示します。必要なものは 3 つです:",
+  "setup.introSignedOut": "HEY CLI はインストール済みですが、サインインしていません。あと 1 ステップです:",
+  "setup.account": "HEY アカウント",
+  "setup.open": "開く",
+  "setup.cli": "HEY CLI",
+  "setup.copy": "コピー",
+  "setup.copied": "コピーしました",
+  "setup.signIn": "サインイン",
+  "setup.hint": "ターミナルでコマンドを実行してください。完了すると Heyday が自動で気づきます。",
+  "setup.hintSignedOut": "サインインするとターミナルが開きます。サインインが済むと Heyday が自動で気づきます。",
+  "setup.tryDemo": "デモを試す",
+  "setup.guide": "セットアップガイド",
+  "setup.tooltip": "Heyday: カレンダーを見るには HEY に接続してください",
+  "demo.exit": "デモを終了"
 }

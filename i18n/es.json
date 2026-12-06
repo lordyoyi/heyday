@@ -99,5 +99,21 @@
   "zone.late": "tarde allá",
   "hold.agenda": "apartado, esperando respuesta",
   "proposal.releasing": "Liberando en HEY…",
-  "status.demo": "Semana demo: nada va a HEY"
+  "status.demo": "Semana demo: nada va a HEY",
+  "setup.meta": "Todavía sin conexión con HEY",
+  "setup.title": "Conecta HEY",
+  "setup.introMissing": "Heyday muestra tu calendario de HEY. Necesita tres cosas:",
+  "setup.introSignedOut": "La HEY CLI está instalada, pero sin sesión. Falta un paso:",
+  "setup.account": "Una cuenta de HEY",
+  "setup.open": "Abrir",
+  "setup.cli": "La HEY CLI",
+  "setup.copy": "Copiar",
+  "setup.copied": "Copiado",
+  "setup.signIn": "Inicia sesión",
+  "setup.hint": "Ejecuta los comandos en una terminal. Heyday se da cuenta solo cuando estén listos.",
+  "setup.hintSignedOut": "Iniciar sesión abre una terminal. Heyday se da cuenta solo cuando entres.",
+  "setup.tryDemo": "Probar la demo",
+  "setup.guide": "Guía de instalación",
+  "setup.tooltip": "Heyday: conecta HEY para ver tu calendario",
+  "demo.exit": "Salir de la demo"
 }

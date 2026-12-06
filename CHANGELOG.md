@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0 — unreleased
+
+- **Setup card.** Without the HEY CLI, or signed out, the card says what's
+  needed instead of an empty calendar: a HEY account (link to hey.com), the
+  HEY CLI and signing in, with the commands ready to copy. Heyday never runs
+  an install; it looks again every 20 seconds and moves on once you're done.
+  The bar shows a quiet dot instead of an error color meanwhile.
+- **Try the demo** from the setup card, and **Exit demo** in the agenda while
+  it's on.
+- `demo false` now turns the demo off: the shell's IPC turned any word into
+  `true`, so only a shell restart ended it.
+- `setup missing|signedout` (IPC) shows the setup card without changing
+  anything, for screenshots and testing.
+
 ## 0.5.2 — 2026-12-07
 
 - **No more shell crashes when a monitor goes away.** The start-of-meeting glow
