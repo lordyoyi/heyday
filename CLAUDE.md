@@ -39,9 +39,14 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
    `demo false` y `preview ""`.
 2. **Nunca presionar Confirm en una propuesta falsa** (un `proposals.json`
    inventado con `eventId` vacío): sin evento que mover, cae en crear uno real.
-3. **Solo se borran eventos que estén en un calendario Maybe.** Un apartado
-   que el usuario ya movió a un calendario real en HEY nunca se toca, aunque
-   esté en la lista de la propuesta.
+3. **Solo se borra un apartado si HEY, consultado en ese momento, lo tiene en
+   un calendario Maybe** (`Model.releaseHolds`: `hey event week` de la semana
+   del apartado, luego `delete`). Nunca decidir un borrado con lo que el widget
+   tiene en memoria: si está en otro calendario, no está donde lo dejamos, o
+   HEY no responde, no se borra. Al confirmar, primero se guarda el elegido y
+   recién después se liberan los otros (`Model.confirmThenRelease`). Esto vino
+   de la revisión del marketplace de 0.5.0; los tests están en
+   `tests/release.test.js`.
 4. **No simular los atajos globales del usuario** (Super+Alt+C, Super+Alt+J)
    con wtype; lo rechazó. Escribir teclas dentro del panel ya abierto sí vale.
 5. **El aviso antes de una reunión es visual, nunca una notificación** (la
@@ -73,7 +78,12 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
   evento en todos los calendarios ±1 año (~5,7 s cada uno, sin flag para
   evitarlo). Por eso los borrados corren en paralelo (`Service.runAlongside`) y
   los apartados desaparecen de la vista al tiro (`goneIds`, `releasing`); lo
-  que falle vuelve como propuesta.
+  que falle vuelve como propuesta. Desde 0.5.1 cada borrado espera además la
+  lectura de su semana (una por semana, no por apartado), y al confirmar los
+  borrados esperan a que el elegido se guarde: unos segundos más en terminar,
+  pero en pantalla sigue siendo inmediato.
+- **La carpeta de propuestas es privada** (700, archivo 600), y se corrige en
+  cada arranque.
 - **Si HEY todavía no muestra los apartados**, se dibujan desde la propuesta
   (`Model.withHolds`, ids `hold:<propuesta>:<n>`).
 - **Otras zonas horarias:** por defecto la propia; el globo abre un buscador

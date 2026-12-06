@@ -219,11 +219,12 @@ through the `hey` command on your machine, with your own login:
 | `hey calendar list --json` | finding where events can go, and your Maybe calendar |
 | `hey event add` | **Book**, **Block**, and the holds of **Propose** |
 | `hey event edit <id> --calendar … --title …` | **Confirm** (moving a hold to your calendar) |
-| `hey event delete <id>` | releasing holds: only events on a Maybe calendar that Heyday made |
+| `hey event week <date> --json`, then `hey event delete <id>` | releasing holds: each is checked first, and deleted only if HEY still has it on a Maybe calendar; after confirming, only once the confirmation is saved |
 | `timedatectl`, `zdump`, `date` | your time zone, and the clocks of other cities |
 
 The list of open proposals is a small JSON file in
-`~/.local/state/io.github.lordyoyi.heyday/`. Links (Join, Open in HEY) open
+`~/.local/state/io.github.lordyoyi.heyday/`, readable only by you (the folder
+is 0700, the file 0600). Links (Join, Open in HEY) open
 only when you click them, and text from HEY is always shown as plain text.
 
 ## Languages

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.1 — 2026-12-06
+
+Fixes from the marketplace review of 0.5.0:
+
+- **A hold is deleted only if HEY still has it on a Maybe calendar.** Before,
+  the check used what the widget had in memory, so a proposal expiring in the
+  background could delete an event you had already confirmed in HEY, or one in
+  a week the widget hadn't loaded. Now HEY is asked first, for the week each
+  hold is in; one on a real calendar, or no longer where it was, is left alone,
+  and if HEY can't be read nothing is deleted and the hold waits for a retry.
+- **Confirming saves the chosen time first**, and only then releases the
+  others. If the confirmation fails, every alternative is still held.
+- **The proposals folder is private** (0700, the file 0600), including folders
+  made by earlier versions.
+
 ## 0.5.0 — 2026-12-06
 
 - **Heyday.** New name and a permanent id, `io.github.lordyoyi.heyday` (it was

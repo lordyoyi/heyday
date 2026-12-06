@@ -750,6 +750,94 @@ function proposalExpired(p, nowMs) {
   return span > 0 && p.created > 0 && nowMs >= p.created + span
 }
 
+// ---------- releasing holds safely ----------
+
+// What HEY says right now about one hold, from `hey event week --json` for the
+// week it falls in: "maybe" (still a hold: safe to delete), "moved" (it is on
+// another calendar now: someone confirmed it in HEY, never delete it), "absent"
+// (not in that week any more: deleted or moved to another day, so not ours to
+// touch) or "unknown" (HEY couldn't be read: don't delete, try again later).
+function holdState(text, eventId) {
+  var id = String(eventId || "")
+  if (!validEventId(id)) return "unknown"
+  var source = String(text || "")
+  if (source.length > maxOutputLength) return "unknown"
+  var value
+  try { value = JSON.parse(source) } catch (e) { return "unknown" }
+  if (!value || value.ok === false || !Array.isArray(value.data)) return "unknown"
+  var found = false
+  for (var i = 0; i < value.data.length; i++) {
+    var raw = value.data[i]
+    if (!raw || String(raw.id) !== id) continue
+    var kind = raw.calendar && typeof raw.calendar === "object" ? String(raw.calendar.kind || "") : ""
+    if (kind !== "maybe") return "moved"
+    found = true
+  }
+  return found ? "maybe" : "absent"
+}
+
+// Let holds go, checking each against HEY first. holds: [{ eventId, start }].
+// deps.fetchWeek(key, cb(code, out)) runs `hey event week <key> --json`;
+// deps.remove(eventId, cb(code, out, err)) runs `hey event delete`.
+// done(results), one per hold, in order:
+//   "deleted"  it was still a hold and HEY deleted it (or it was already gone)
+//   "moved"    it is a real event now: left alone
+//   "absent"   not where we left it: nothing deleted
+//   "failed"   HEY couldn't be read, or refused the delete: kept for a retry
+// A hold whose HEY id was never learned counts as "absent".
+function releaseHolds(holds, deps, done) {
+  var results = holds.map(function() { return "" })
+  var byWeek = {}
+  holds.forEach(function(h, n) {
+    if (!validEventId(h.eventId) || !isFinite(h.start)) { results[n] = "absent"; return }
+    var key = dateKey(weekStart(h.start))
+    if (!byWeek[key]) byWeek[key] = []
+    byWeek[key].push(n)
+  })
+  var pending = 0
+  var finishOne = function() { if (--pending === 0) done(results) }
+  var keys = Object.keys(byWeek)
+  if (keys.length === 0) { done(results); return }
+  pending = holds.filter(function(h, n) { return results[n] === "" }).length
+  keys.forEach(function(key) {
+    deps.fetchWeek(key, function(code, out) {
+      byWeek[key].forEach(function(n) {
+        var state = code === 0 ? holdState(out, holds[n].eventId) : "unknown"
+        if (state !== "maybe") {
+          results[n] = state === "unknown" ? "failed" : state
+          finishOne()
+          return
+        }
+        deps.remove(holds[n].eventId, function(rc, rout, rerr) {
+          var gone = rc === 0 || /not.?found|404/i.test(String(rout || "") + String(rerr || ""))
+          results[n] = gone ? "deleted" : "failed"
+          finishOne()
+        })
+      })
+    })
+  })
+}
+
+// Confirming one hold: first move it to the real calendar, and only once HEY
+// has saved it let the alternatives go. deps.confirm(cb(ok)) runs the edit;
+// deps as in releaseHolds for the rest. done(ok, results): results is null
+// when the confirmation failed, and then nothing was released.
+function confirmThenRelease(others, deps, done) {
+  deps.confirm(function(ok) {
+    if (!ok) { done(false, null); return }
+    releaseHolds(others, deps, function(results) { done(true, results) })
+  })
+}
+
+// The proposals folder and file are private: `install -d -m 700` creates the
+// folder or tightens an existing one; the file is then made 0600 if it exists.
+function stateDirCommands(dir) {
+  var path = String(dir || "")
+  if (path === "" || path.charAt(0) !== "/") return []
+  return [["install", "-d", "-m", "700", path],
+          ["find", path, "-maxdepth", "1", "-type", "f", "-name", "proposals.json*", "-exec", "chmod", "600", "{}", "+"]]
+}
+
 // ---------- demo: an invented week, for trying Heyday and for screenshots ----------
 
 var DEMO_CALENDARS = {
@@ -1198,6 +1286,7 @@ if (typeof module !== "undefined") {
     freeMinutes: freeMinutes, busyMinutes: busyMinutes, agendaRows: agendaRows, layoutDay: layoutDay,
     spanningItems: spanningItems, visibleHours: visibleHours, themeSlot: themeSlot, parseColors: parseColors,
     calendarColor: calendarColor, visibleEvents: visibleEvents, weekCommand: weekCommand,
-    watchCommand: watchCommand, watchLine: watchLine, meetingKind: meetingKind, validEmail: validEmail, validEventId: validEventId, confirmCommand: confirmCommand, deleteCommand: deleteCommand, createdEventId: createdEventId, holdCalendar: holdCalendar, parseProposals: parseProposals, serializeProposals: serializeProposals, holdFor: holdFor, markHeld: markHeld, withHolds: withHolds, expiryMs: expiryMs, proposalExpired: proposalExpired, parseZdump: parseZdump, parseUtcOffset: parseUtcOffset, offsetAt: offsetAt, gmtLabel: gmtLabel, wallParts: wallParts, CITIES: CITIES, foldText: foldText, cityName: cityName, cityForZone: cityForZone, canonicalZone: canonicalZone, buildMessage: buildMessage, DEMO_CALENDARS: DEMO_CALENDARS, demoWeekText: demoWeekText, demoProposal: demoProposal, searchCities: searchCities, MESSAGES: MESSAGES, messageLang: messageLang, fill: fill, writableCalendars: writableCalendars, validTimeZone: validTimeZone, cleanTitle: cleanTitle, addEventCommand: addEventCommand, snap: snap, draftAt: draftAt, countdownFill: countdownFill, conflicts: conflicts, nextEventAfter: nextEventAfter, upcoming: upcoming, dayStrip: dayStrip, joinLabel: joinLabel, isMeetingDay: isMeetingDay
+    watchCommand: watchCommand, watchLine: watchLine, meetingKind: meetingKind, validEmail: validEmail, validEventId: validEventId, confirmCommand: confirmCommand, deleteCommand: deleteCommand, createdEventId: createdEventId, holdCalendar: holdCalendar, parseProposals: parseProposals, serializeProposals: serializeProposals, holdFor: holdFor, markHeld: markHeld, withHolds: withHolds, expiryMs: expiryMs, proposalExpired: proposalExpired, parseZdump: parseZdump, parseUtcOffset: parseUtcOffset, offsetAt: offsetAt, gmtLabel: gmtLabel, wallParts: wallParts, CITIES: CITIES, foldText: foldText, cityName: cityName, cityForZone: cityForZone, canonicalZone: canonicalZone, buildMessage: buildMessage, DEMO_CALENDARS: DEMO_CALENDARS, demoWeekText: demoWeekText, demoProposal: demoProposal, searchCities: searchCities, MESSAGES: MESSAGES, messageLang: messageLang, fill: fill, writableCalendars: writableCalendars, validTimeZone: validTimeZone, cleanTitle: cleanTitle, addEventCommand: addEventCommand, snap: snap, draftAt: draftAt, countdownFill: countdownFill, conflicts: conflicts, nextEventAfter: nextEventAfter, upcoming: upcoming, dayStrip: dayStrip, joinLabel: joinLabel, isMeetingDay: isMeetingDay,
+    holdState: holdState, releaseHolds: releaseHolds, confirmThenRelease: confirmThenRelease, stateDirCommands: stateDirCommands, validDate: validDate
   }
 }

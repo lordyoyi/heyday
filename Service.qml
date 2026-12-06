@@ -352,6 +352,7 @@ Item {
   function saveProposals() {
     if (demo) return
     proposalsFile.setText(Model.serializeProposals(proposals, recentZones))
+    Qt.callLater(function() { root.runAlongside(Model.stateDirCommands(root.stateDir)[1], function() {}) })
   }
 
   function proposalById(id) {
@@ -405,8 +406,10 @@ Item {
   }
 
   // Keep one hold: move it to the real calendar under the real title (inviting
-  // someone, if given) while the others are deleted alongside. The others leave
-  // the view at once; any HEY couldn't delete come back as a proposal of their own.
+  // someone, if given), and only once HEY has saved it let the others go, each
+  // checked against HEY first (see dropHolds). The others leave the view at once;
+  // if the confirmation fails they come back untouched, and any HEY couldn't
+  // release come back as a proposal of their own, for a retry.
   function confirmHold(id, index, opts) {
     if (demo) return demoConfirm(id, index, opts)
     var p = proposalById(id)
@@ -415,38 +418,45 @@ Item {
     var eventId = holdEventId(p, index)
     var calendarId = o.calendarId !== undefined && o.calendarId !== null ? o.calendarId : (p.calendarId !== null ? p.calendarId : (calendars.length > 0 ? calendars[0].id : null))
     var kept = p.holds[index]
-    var otherHolds = [], otherIds = []
-    for (var i = 0; i < p.holds.length; i++) if (i !== index) { otherHolds.push(p.holds[i]); otherIds.push(holdEventId(p, i)) }
+    var otherHolds = [], others = []
+    for (var i = 0; i < p.holds.length; i++) if (i !== index) {
+      otherHolds.push(p.holds[i])
+      others.push({ eventId: holdEventId(p, i), start: p.holds[i].start })
+    }
     working = true
     proposalError = ""
     proposals = proposals.map(function(q) { return q.id === p.id ? root.withHoldsOf(q, [kept]) : q })
 
-    var pending = 2, editOk = false, failed = []
-    var finish = function() {
-      if (--pending > 0) return
-      root.working = false
-      var leftovers = otherHolds.filter(function(h, n) { return failed.indexOf(otherIds[n]) >= 0 })
-      if (editOk) {
-        var next = root.withoutProposal(p.id)
-        if (leftovers.length > 0) { var rest = root.withHoldsOf(p, leftovers); rest.id = p.id + "r"; next.push(rest) }
-        root.proposals = next
-        root.settled("confirmed", p.id, p.title + "|" + kept.start + "|" + kept.end + "|" + (otherHolds.length - leftovers.length))
-      } else {
-        root.proposals = root.proposals.map(function(q) { return q.id === p.id ? root.withHoldsOf(q, [kept].concat(leftovers)) : q })
-      }
-      root.saveProposals()
-      root.refresh()
-    }
-    dropHolds(otherIds, function(f) { failed = f; finish() })
     var cmd = eventId !== ""
       ? Model.confirmCommand({ eventId: eventId, calendarId: calendarId, title: p.title, invite: o.invite })
       // The hold was never found in HEY: make the real event instead.
       : Model.addEventCommand({ title: p.title, start: kept.start, end: kept.end, calendarId: calendarId, timeZone: timeZone, invite: o.invite })
-    enqueue(cmd, function(code, out, err) {
-      editOk = code === 0
-      if (!editOk) root.proposalError = Model.failureText(out, err)
-      finish()
+    Model.confirmThenRelease(others, {
+      confirm: function(cb) {
+        root.enqueue(cmd, function(code, out, err) {
+          if (code !== 0) root.proposalError = Model.failureText(out, err)
+          cb(code === 0)
+        })
+      },
+      fetchWeek: root.fetchWeekFor,
+      remove: root.removeHold
+    }, function(ok, results) {
+      root.working = false
+      if (!ok) {
+        // Nothing was released: the proposal is back as it was.
+        root.proposals = root.proposals.map(function(q) { return q.id === p.id ? root.withHoldsOf(q, [kept].concat(otherHolds)) : q })
+      } else {
+        root.settleGone(others, results)
+        var leftovers = otherHolds.filter(function(h, n) { return results[n] === "failed" })
+        var next = root.withoutProposal(p.id)
+        if (leftovers.length > 0) { var rest = root.withHoldsOf(p, leftovers); rest.id = p.id + "r"; next.push(rest) }
+        root.proposals = next
+        root.settled("confirmed", p.id, p.title + "|" + kept.start + "|" + kept.end + "|" + results.filter(function(r) { return r === "deleted" }).length)
+      }
+      root.saveProposals()
+      root.refresh()
     })
+    if (others.length > 0) setGone(others.map(function(h) { return h.eventId }).filter(Model.validEventId), true)
     return true
   }
 
@@ -457,54 +467,69 @@ Item {
     return copy
   }
 
-  // Let every hold of a proposal go. It leaves the view at once; the deletes
-  // run side by side, and any HEY refused come back as the proposal.
+  // Let every hold of a proposal go. It leaves the view at once; each hold is
+  // checked against HEY before it is deleted (see dropHolds), and any HEY
+  // couldn't release come back as the proposal, for a retry. This is also what
+  // an expiry runs, in the background.
   function releaseProposal(id) {
     if (demo) return demoRelease(id)
     var p = proposalById(id)
     if (!p || releasing[p.id]) return false
-    var ids = []
-    for (var i = 0; i < p.holds.length; i++) ids.push(holdEventId(p, i))
+    var holds = []
+    for (var i = 0; i < p.holds.length; i++) holds.push({ eventId: holdEventId(p, i), start: p.holds[i].start })
     var mark = {}
     for (var k in releasing) mark[k] = true
     mark[p.id] = true
     releasing = mark
     proposalError = ""
-    dropHolds(ids, function(failed) {
+    dropHolds(holds, function(results) {
       var left = {}
       for (var k in root.releasing) if (k !== p.id) left[k] = true
       root.releasing = left
-      var leftovers = p.holds.filter(function(h, n) { return failed.indexOf(ids[n]) >= 0 })
+      var leftovers = p.holds.filter(function(h, n) { return results[n] === "failed" })
       root.proposals = leftovers.length === 0 ? root.withoutProposal(p.id)
         : root.proposals.map(function(q) { return q.id === p.id ? root.withHoldsOf(q, leftovers) : q })
       root.saveProposals()
-      root.settled("released", p.id, p.title + "|" + (p.holds.length - leftovers.length))
+      root.settled("released", p.id, p.title + "|" + results.filter(function(r) { return r === "deleted" }).length)
       root.refresh()
     })
     return true
   }
 
-  // Delete holds side by side; done(failedIds). One already gone from HEY is no
-  // reason to complain. One we can see on a calendar other than Maybe was
-  // confirmed in HEY: never delete it. Deleted ones leave the view at once.
-  function dropHolds(ids, done) {
-    var kinds = {}
-    for (var k in weeks) {
-      var wk = weeks[k]
-      for (var i = 0; i < wk.length; i++) kinds[wk[i].eventId] = wk[i].calendarKind
-    }
-    var list = ids.filter(function(x) { return Model.validEventId(x) && (kinds[x] === undefined || kinds[x] === "maybe") })
-    if (list.length === 0) { done([]); return }
-    setGone(list, true)
-    var left = list.length, failed = []
-    list.forEach(function(eventId) {
-      root.runAlongside(Model.deleteCommand(eventId), function(code, out, err) {
-        if (code !== 0 && !/not.?found|404/i.test(out + err)) { failed.push(eventId); root.proposalError = Model.failureText(out, err) }
-        if (--left > 0) return
-        root.setGone(failed, false)
-        done(failed)
-      })
+  // Release holds ([{ eventId, start }]); done(results), see Model.releaseHolds.
+  // Nothing is deleted on what the widget remembers: HEY is asked first, for the
+  // week each hold is in, and only an event still on a Maybe calendar goes. One
+  // that is on a real calendar now (confirmed in HEY), or isn't where we left it,
+  // is left alone. They leave the view at once; any not deleted come back.
+  function dropHolds(holds, done) {
+    setGone(holds.map(function(h) { return h.eventId }).filter(Model.validEventId), true)
+    Model.releaseHolds(holds, { fetchWeek: root.fetchWeekFor, remove: root.removeHold }, function(results) {
+      root.settleGone(holds, results)
+      done(results)
     })
+  }
+
+  function fetchWeekFor(key, cb) {
+    var cmd = Model.validDate(key) ? Model.weekCommand(key) : null
+    if (!cmd) { cb(1, ""); return }
+    root.runAlongside(cmd, function(code, out, err) {
+      if (code !== 0) root.proposalError = Model.failureText(out, err)
+      cb(code, out)
+    })
+  }
+
+  function removeHold(eventId, cb) {
+    root.runAlongside(Model.deleteCommand(eventId), function(code, out, err) {
+      if (code !== 0 && !/not.?found|404/i.test(out + err)) root.proposalError = Model.failureText(out, err)
+      cb(code, out, err)
+    })
+  }
+
+  // After a release: what wasn't deleted shows again.
+  function settleGone(holds, results) {
+    var back = []
+    holds.forEach(function(h, n) { if (results[n] !== "deleted" && Model.validEventId(h.eventId)) back.push(h.eventId) })
+    setGone(back, false)
   }
 
   // HEY ids being (or already) deleted: hidden from every view.
@@ -577,11 +602,19 @@ Item {
   Timer { interval: 10 * 60 * 1000; running: root.proposals.length > 0; repeat: true; onTriggered: root.checkExpiry() }
   onWorkingChanged: if (!working) Qt.callLater(checkExpiry)
 
+  // The proposals folder is private (0700) and its file 0600: titles and times
+  // of meetings aren't for other accounts on the machine. Tightened on every
+  // start, so folders made by earlier versions are fixed too.
+  property int _stateStep: 0
   Process {
     id: stateDirProcess
     running: true
-    command: ["mkdir", "-p", root.stateDir]
-    onExited: proposalsFile.reload()
+    command: Model.stateDirCommands(root.stateDir)[0]
+    onExited: {
+      var steps = Model.stateDirCommands(root.stateDir)
+      if (++root._stateStep < steps.length) { command = steps[root._stateStep]; running = true; return }
+      proposalsFile.reload()
+    }
   }
 
   FileView {
