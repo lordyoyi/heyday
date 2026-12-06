@@ -3,8 +3,7 @@
 ## 0.5.0 — 2026-12-06
 
 - **Heyday.** New name and a permanent id, `io.github.lordyoyi.heyday` (it was
-  `rodrigo.hey-calendar`). Open proposals move to the new state folder on
-  their own.
+  `rodrigo.hey-calendar`, which was never published).
 - **Demo mode**: `omarchy-shell io.github.lordyoyi.heyday demo true` shows an
   invented week and a proposal, without reading from or writing to HEY.
 - README, screenshots, and tests on every push.

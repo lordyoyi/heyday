@@ -1,0 +1,131 @@
+# Heyday — contexto para Claude
+
+Plugin de la barra de Omarchy para HEY Calendar: la próxima reunión en la
+barra, una agenda de hoy y mañana, y una semana donde se eligen horarios para
+**proponer** (quedan apartados en el calendario Maybe hasta confirmar uno),
+**agendar** o **bloquear**. Público en https://github.com/lordyoyi/heyday (MIT).
+
+Leer primero: `README.md` (qué hace, para quién, qué comandos corre) y
+`CHANGELOG.md` (cómo llegó hasta aquí). Este archivo es lo que **no** se deduce
+del código: las reglas, las decisiones con su porqué, las trampas que ya
+costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
+"Estado" abajo y haz commit.**
+
+## Dónde vive y cómo se trabaja
+
+- **La carpeta es el repo.** El plugin corre desde
+  `~/.config/omarchy/plugins/io.github.lordyoyi.heyday`, que es un clon de
+  GitHub. Se edita ahí, se prueba ahí y se sube con commit + push (Claude lo
+  hace sin que se lo pidan). No hay otra copia en `~/Work`.
+- Instalado y en uso diario solo en el **Zenbook**. En otra máquina se instala
+  con `omarchy plugin add https://github.com/lordyoyi/heyday.git --enable` y se
+  actualiza con `omarchy plugin update io.github.lordyoyi.heyday`.
+- **Un cambio en QML necesita `omarchy restart shell`.** Desactivar y activar
+  el plugin vuelve a correr el código viejo compilado.
+- Cada push con cambios visibles: subir `version` en `manifest.json` y anotar
+  en `CHANGELOG.md`. Desde que está en el marketplace, cada push le llega a
+  quien actualice.
+- Tests: `TZ=America/Santiago node --test tests/*.test.js` (con el glob: Node 22
+  no acepta una carpeta). GitHub Actions corre lo mismo, más un chequeo de que
+  los 10 idiomas tengan todas las claves de `en.json`.
+- `omarchy plugin validate .` antes de publicar.
+
+## Reglas que no se negocian
+
+1. **Nunca crear eventos de prueba en el HEY real de Rodrigo.** Para probar:
+   `demo true` (semana inventada, no lee ni escribe HEY ni el archivo de
+   propuestas), `preview <fecha>` para fingir la hora, y los IPC `pick`,
+   `zone`, `compose` para armar selecciones sin hacer clic. Al terminar:
+   `demo false` y `preview ""`.
+2. **Nunca presionar Confirm en una propuesta falsa** (un `proposals.json`
+   inventado con `eventId` vacío): sin evento que mover, cae en crear uno real.
+3. **Solo se borran eventos que estén en un calendario Maybe.** Un apartado
+   que el usuario ya movió a un calendario real en HEY nunca se toca, aunque
+   esté en la lista de la propuesta.
+4. **No simular los atajos globales del usuario** (Super+Alt+C, Super+Alt+J)
+   con wtype; lo rechazó. Escribir teclas dentro del panel ya abierto sí vale.
+5. **El aviso antes de una reunión es visual, nunca una notificación** (la
+   línea que se llena en los últimos 10 minutos y el brillo al empezar).
+6. Todo texto que viene de HEY se muestra como `Text.PlainText`. Sin
+   peticiones de red propias: todo pasa por el comando `hey` del usuario.
+7. El envío o cualquier cambio en el marketplace (issues en
+   `omacom/omarchy-plugin-marketplace`) se muestra completo al usuario y se
+   hace **solo con su aprobación explícita**.
+
+## Decisiones y por qué
+
+- **Nombre e id.** "Heyday", id `io.github.lordyoyi.heyday` (permanente en el
+  marketplace). Antes era `rodrigo.hey-calendar` en un repo privado; nunca se
+  publicó con ese id, así que no hay migración para nadie más.
+- **Una sola pantalla de semana, sin modos.** Elegir tiempo → ponerle nombre →
+  verbo (Propose / Book / Block). Antes había modos separados para coordinar y
+  para crear; el usuario pidió fusionarlos.
+- **Las propuestas ocupan el tiempo.** Los apartados cuentan como ocupados en
+  todas partes (horas libres, nuevas selecciones) y nunca aparecen como "la
+  próxima reunión". Por defecto **no se liberan solos**; liberar a los 3 días o
+  a la semana es opcional. Era el problema de fondo: ofrecer un horario a dos
+  personas a la vez.
+- **Dónde van los apartados:** al calendario Maybe propio actualizado más
+  recientemente (`Model.holdCalendar`). Título entre signos de pregunta según el idioma (`hold.title`: "¿%1?", "%1?"); al confirmar se
+  mueve con `hey event edit --calendar` a un calendario propio con el título
+  real, y el resto se borra.
+- **Liberar se siente instantáneo.** `hey event delete` primero busca el
+  evento en todos los calendarios ±1 año (~5,7 s cada uno, sin flag para
+  evitarlo). Por eso los borrados corren en paralelo (`Service.runAlongside`) y
+  los apartados desaparecen de la vista al tiro (`goneIds`, `releasing`); lo
+  que falle vuelve como propuesta.
+- **Si HEY todavía no muestra los apartados**, se dibujan desde la propuesta
+  (`Model.withHolds`, ids `hold:<propuesta>:<n>`).
+- **Otras zonas horarias:** por defecto la propia; el globo abre un buscador
+  de ciudades (ES/EN, sin tildes, o cualquier zona IANA). El mensaje se escribe
+  en la hora del otro con la propia al lado. Offsets con `date +%z` y `zdump`.
+- **Días vacíos se muestran** ("nada agendado" + lo próximo): el usuario valora
+  ver el espacio libre. Rechazó reemplazar un mañana vacío por el próximo día
+  hábil.
+- Emoji al inicio del título reemplaza el punto de color en la barra
+  (`emoji: "hide"` lo quita). Colores de HEY por nombre → colores del tema.
+- **Modo demo** existe para las capturas del README y para que alguien pruebe
+  sin cuenta de HEY. Los eventos demo son inventados; las capturas se recortan
+  a las tarjetas, **sin el fondo de pantalla** (es arte de terceros y el
+  marketplace exige derechos sobre las imágenes).
+- Licencia MIT, como Omarchy y el plugin oficial de HEY. README en inglés por
+  el marketplace; este archivo en español.
+
+## Trampas conocidas
+
+- Datos de `hey event week --json`: los eventos de día completo vienen como
+  duración cero a las 00:00Z; el mismo evento puede venir dos veces (dos
+  calendarios) → se deduplica por título + hora; el link de la reunión puede
+  estar en `join_link.url`, `url` o `location`.
+- Hyprland aquí usa dispatch en Lua:
+  `hyprctl dispatch 'hl.dsp.focus({ workspace = "9" })'`. El viejo
+  `hyprctl dispatch workspace 9` falla.
+- Capturas: en un workspace vacío, comprobando `hyprctl activeworkspace -j`
+  justo antes de cada `grim`; si no, sale la terminal (privada) detrás.
+- No correr `omarchy-pkg-add --help`: intenta sudo.
+- El análisis de seguridad del marketplace marca `package-manager` por la línea
+  `omarchy pkg add hey-cli` del README. Es documentación, no código; el bot
+  mismo dice que no hay que cambiar nada. No reescribir el README para
+  esquivarlo.
+
+## Estado (2026-12-06)
+
+- **v0.5.0** publicada; repo público; CI en verde.
+- Probado contra HEY real por el usuario: Propose, Release all, Confirm
+  (mueve el elegido a su calendario y libera el resto). Todo funciona.
+- **Marketplace:** enviado con aprobación del usuario,
+  https://github.com/omacom/omarchy-plugin-marketplace/issues/17090.
+  Validación en verde; análisis de seguridad "review-required" solo por lo de
+  `package-manager`. Falta que un maintainer aplique `approved-and-verified`.
+  Si piden cambios: arreglar en el repo y editar **ese mismo** issue, nunca
+  abrir otro.
+- El usuario lo dio por cerrado por ahora.
+
+## Ideas para después (ninguna comprometida)
+
+- Un GIF corto de proponer → confirmar para el README.
+- Tags/releases de GitHub por versión.
+- README en español.
+- Otros calendarios además de HEY (p. ej. un Google Calendar familiar).
+- Responder propuestas desde el mensaje mismo (un link de reserva en vez de
+  una lista copiada).
