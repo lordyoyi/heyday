@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "rodrigo.hey-calendar",
-  "name": "HEY Calendar",
-  "version": "0.4.1",
-  "author": "rodrigo",
+  "id": "io.github.lordyoyi.heyday",
+  "name": "Heyday",
+  "version": "0.5.0",
+  "author": "Rodrigo Rojo",
   "license": "MIT",
-  "description": "Your next HEY Calendar appointment in the bar, today's agenda and the week at a glance, through the HEY CLI.",
+  "description": "Unofficial HEY Calendar companion for the Omarchy bar: your next meeting at a glance, today's agenda, and a week view where you propose times that stay held until someone says yes.",
   "kinds": [
     "service",
     "bar-widget"
@@ -15,8 +15,8 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "HEY Calendar",
-    "description": "Next appointment, agenda and week view from HEY Calendar.",
+    "displayName": "Heyday",
+    "description": "Next meeting, agenda and week view from HEY Calendar; propose, book or block time.",
     "category": "Time",
     "aliases": [
       "calendar",

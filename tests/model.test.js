@@ -9,7 +9,7 @@ function iso(ms) { return new Date(ms).toISOString() }
 function raw(title, start, end, extra) {
   return Object.assign({
     id: Math.floor(Math.random() * 1e9), title, starts_at: iso(start), ends_at: iso(end),
-    attendance_status: "accepted", calendar: { id: 1, name: "Rojo", color: "red", kind: "normal" },
+    attendance_status: "accepted", calendar: { id: 1, name: "Personal", color: "red", kind: "normal" },
     edit_url: "https://app.hey.com/calendar/events/42/edit"
   }, extra || {})
 }
@@ -49,7 +49,7 @@ test("parseWeek normalizes, dedupes and drops declined", () => {
 })
 
 test("all-day events land on their date", () => {
-  const r = M.parseWeek(week([{ title: "Cumpleaños", starts_at: "2026-12-16T00:00:00Z", ends_at: "2026-12-16T00:00:00Z", calendar: { name: "Rojo", color: "red" } }]))
+  const r = M.parseWeek(week([{ title: "Cumpleaños", starts_at: "2026-12-16T00:00:00Z", ends_at: "2026-12-16T00:00:00Z", calendar: { name: "Personal", color: "red" } }]))
   const ev = r.events[0]
   assert.equal(ev.allDay, true)
   assert.equal(ev.start, local(2026, 12, 16))
@@ -162,7 +162,7 @@ test("colors map HEY names to theme slots with overrides", () => {
   assert.equal(M.calendarColor({ calendarColor: "teal", calendarName: "Gmail" }, palette, {}), "#ffd362")
   assert.equal(M.calendarColor({ calendarColor: "teal", calendarName: "Gmail" }, palette, { Gmail: { color: "green" } }), "#efb770")
   assert.equal(M.calendarColor({ calendarColor: "teal", calendarName: "Gmail" }, palette, { Gmail: { color: "#123456" } }), "#123456")
-  assert.equal(M.visibleEvents([{ calendarName: "FEN" }, { calendarName: "Rojo" }], { FEN: { hidden: true } }).length, 1)
+  assert.equal(M.visibleEvents([{ calendarName: "School" }, { calendarName: "Personal" }], { School: { hidden: true } }).length, 1)
 })
 
 test("commands are argument arrays with validated dates", () => {
@@ -255,9 +255,9 @@ test("writableCalendars keeps owned ordinary calendars only", () => {
   const text = JSON.stringify({ data: [
     { id: 1, name: null, kind: "normal", personal: true },
     { id: 2, name: "Maybe", kind: "maybe", owned: true },
-    { id: 3, name: "Rojo", kind: "normal", owned: true, color: "red" },
+    { id: 3, name: "Personal", kind: "normal", owned: true, color: "red" },
     { id: 4, name: "Gmail", kind: "normal", owned: true, external: true },
-    { id: 5, name: "<b>FEN</b>", kind: "normal", owned: true }
+    { id: 5, name: "<b>School</b>", kind: "normal", owned: true }
   ] })
   assert.deepEqual(M.writableCalendars(text).map(c => c.id), [3, 5])
   assert.deepEqual(M.writableCalendars("nope"), [])
@@ -400,4 +400,18 @@ test("withHolds draws holds HEY hasn't shown, once, and they count as busy", () 
   assert.ok(all.every(e => e.held))
   const free = M.freeSlots(all, local(2026, 12, 8), M.meetingHours({}))
   assert.deepEqual(free.map(f => M.hm(f.start) + "-" + M.hm(f.end)), ["11:00-15:00", "16:00-18:00"])
+})
+
+test("the demo week parses into a full, believable week with a clash and a hold", () => {
+  const monday = local(2026, 12, 7)
+  const r = M.parseWeek(M.demoWeekText(monday))
+  assert.equal(r.ok, true)
+  assert.ok(r.events.length >= 20)
+  assert.ok(r.events.some(e => e.allDay))
+  assert.ok(r.events.some(e => e.tentative))
+  assert.ok(r.events.some(e => e.joinUrl !== ""))
+  assert.ok(Object.keys(M.conflicts(r.events)).length >= 2)
+  const p = M.demoProposal(monday)
+  const all = M.withHolds(r.events, [p], monday, M.addDays(monday, 7))
+  assert.equal(all.filter(e => e.held).length, 3)
 })

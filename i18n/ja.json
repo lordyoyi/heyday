@@ -92,5 +92,6 @@
   "zone.early": "現地は早朝",
   "zone.late": "現地は夜",
   "hold.agenda": "仮押さえ・返事待ち",
-  "proposal.releasing": "HEYで解放中…"
+  "proposal.releasing": "HEYで解放中…",
+  "status.demo": "デモの週：HEYには送信しません"
 }

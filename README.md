@@ -1,38 +1,195 @@
-# HEY Calendar for the Omarchy bar
+# Heyday
 
-A bar widget for [Omarchy](https://omarchy.org) that shows your HEY Calendar:
+```
+           ██╗  ██╗███████╗██╗   ██╗██████╗  █████╗ ██╗   ██╗
+           ██║  ██║██╔════╝╚██╗ ██╔╝██╔══██╗██╔══██╗╚██╗ ██╔╝
+           ███████║█████╗   ╚████╔╝ ██║  ██║███████║ ╚████╔╝
+           ██╔══██║██╔══╝    ╚██╔╝  ██║  ██║██╔══██║  ╚██╔╝
+           ██║  ██║███████╗   ██║   ██████╔╝██║  ██║   ██║
+           ╚═╝  ╚═╝╚══════╝   ╚═╝   ╚═════╝ ╚═╝  ╚═╝   ╚═╝
 
-- **In the bar:** the next appointment, a countdown when it is close, a **Join** button when a meeting with a link starts, and how much is left while one is on. With nothing coming up it is just an icon.
-- **Scroll over it** to step through what's coming (it snaps back after a few seconds); click while stepping to open that event in the week view.
-- **Agenda card** (click the widget): a header with today's date and how full the day is, the day as a strip, then today and tomorrow with free gaps inside your meeting hours, a line where "now" is, and Join buttons for meeting links. Each event says whether it is online or in person; an empty day still says so, with what comes next underneath.
-- **Week view** (Week button): seven columns, meeting hours shaded, all-day and overnight events in a strip on top, free hours per day, details of the event you click.
-- **Before a meeting:** in the last ten minutes a line under the title fills up in the calendar's color; when it starts, the whole bar glows for a few seconds (setting `startGlow`).
-- **Plan in the week:** click free time (30 min to 1 h 30 a click) or drag to pick one or more slots, name them, then pick a verb: **Propose** holds the slots on your HEY Maybe calendar and copies a message listing them; **Book** makes the event (one slot, optionally inviting someone); **Block** keeps the time for yourself.
-- **Proposals stay taken:** held slots are striped in the week, count as busy everywhere (free hours, new picks, the bar never shows them as your next meeting) and wait in the side panel. **Confirm** one and it moves to your calendar under its real title (inviting the person, if you give an email) while the others are released; **Release all** frees them. If nobody answers, they stay held unless you choose to release them after 3 days or a week. A hold you've already moved to a real calendar in HEY is never deleted.
-- **Other time zones:** the globe opens a city search (in Spanish or English, accents optional, any IANA zone too); the week gains a column with that city's hours, picks show both times and warn when it's early or late there, and the message is written in their time with yours alongside. Default is your own zone.
-- **Keyboard:** Esc closes; arrows or j/k pick an event, Enter opens it in HEY, u joins, w switches agenda/week, ←/→ change week, t goes back to today, c copies the event (or the proposal's message), p steps through proposals waiting for an answer.
-- **Clashes:** confirmed events that overlap are marked in the card and the week (day-long holds and "maybe" events don't count).
+                                    │
+                        \           │           /
+                               ▄▄▄▄▄▄▄▄▄▄
+                          ▄▄████████████████▄▄
+                        ▄██████████████████████▄
+                ── ──   ████████████████████████   ── ──
+                        ▀██████████████████████▀
+                          ▀▀████████████████▀▀
+                               ▀▀▀▀▀▀▀▀▀▀
+                        /           │           \
+                                    │
+    ┌────────┬────────┬────────┬────────┬────────┬────────┬────────┐
+    │  mon   │  tue   │  wed   │  thu   │  fri   │  sat   │  sun   │
+    ├────────┼────────┼────────┼────────┼────────┼────────┼────────┤
+    │ ██████ │        │ ░░░░░░ │ ██████ │        │        │        │
+    │        │ ░░░░░░ │ ██████ │        │ ██████ │        │        │
+    │ ██████ │ ██████ │        │ ░░░░░░ │        │ ██████ │        │
+    └────────┴────────┴────────┴────────┴────────┴────────┴────────┘
 
-It reads HEY through the [HEY CLI](https://github.com/basecamp/hey-cli) (`hey event week --json`) and stays current with `hey watch`. Calendar colors come from HEY's color names, mapped onto the current Omarchy theme.
+                       h o l d   t h e   d a t e
+```
+
+**Your HEY Calendar, in the [Omarchy](https://omarchy.org) bar.** The next
+meeting at a glance, today's agenda one click away, and a week view where you
+can offer someone a few times that stay *held* until they pick one.
+
+![Heyday's week view: a proposal to Madrid waiting for an answer, its three held slots striped in the week](preview.png)
+
+> Heyday is an unofficial, community plugin. It is not made by or affiliated
+> with 37signals; HEY is their trademark. It talks to HEY only through
+> 37signals' own [HEY CLI](https://github.com/basecamp/hey-cli), on your machine.
+
+## Why
+
+HEY Calendar lives in a browser tab. Heyday brings it to the bar, where you look
+a hundred times a day anyway, so you know what's next without switching
+windows, and can join a call from where you already are.
+
+It also fixes a small, recurring mess. You email someone *"I could do Tuesday
+at 11, Wednesday at 3 or Thursday at noon"*, and while you wait for their answer
+those three hours look free in your calendar. You offer one of them to somebody
+else, or book over it, and now two people are holding the same hour.
+Heyday's **Propose** writes those times into your HEY *Maybe* calendar as
+holds and counts them as busy everywhere; when the answer comes, one click
+keeps the chosen time and releases the rest. If the other person is in another
+city, it writes the message in their time zone and shows both clocks while you
+pick.
+
+## What it does
+
+### In the bar
+
+![The bar: "Design review · in 10 min"](docs/bar.png)
+
+- **The next meeting**, with a countdown when it's close and how much is left
+  while it's on. With nothing coming up it's just an icon.
+- **The last ten minutes** before a start, a thin line under the title fills up
+  in the calendar's color; when the meeting starts, the whole bar glows for a
+  moment. Visual, not another notification.
+- **Join**: the widget becomes a button when a meeting with a Meet, Zoom or
+  Teams link is starting.
+- **Scroll over it** to step through what's coming; it snaps back on its own.
+
+### The agenda
+
+<img src="docs/agenda.webp" alt="The agenda card: today and tomorrow, free gaps, a held slot waiting for an answer" width="520">
+
+- Today and tomorrow, with the day as a strip, a line where *now* is, and the
+  **free gaps** inside your meeting hours (click one to plan in it).
+- Each event says whether it's **online or in person**; **clashes** are marked.
+- An empty day still says so, with what comes next underneath: room to think
+  is information too.
+
+### The week, and planning in it
+
+![Picking three slots for a call, read in New York time](docs/week-picks.png)
+
+- Seven columns, meeting hours shaded, all-day events on top, free hours per day.
+- **Pick time**: click free time (30, 45, 60 or 90 minutes a click) or drag;
+  pick several. Name it, then choose a verb:
+  - **Propose**: hold the slots on your Maybe calendar and copy a message
+    listing them, ready to paste into an email or chat.
+  - **Book**: one slot, straight onto your calendar, optionally inviting
+    someone by email.
+  - **Block**: keep the time for yourself (focus, errands, lunch).
+- **The globe** opens a city search ("madrid", "sao paulo", "tokyo", or any
+  IANA zone). The week gains a column with that city's hours, and every pick
+  shows both times and warns when it's early or late over there. Your own zone
+  is the default.
+
+### Proposals stay taken
+
+![A proposal waiting for an answer: three held slots, Confirm, invite, expiry, copy message](docs/week-proposal.png)
+
+1. **Propose** three times to Lucía in Madrid. Heyday holds them in HEY and
+   copies:
+
+   ```
+   Here are a few times that work for me (Madrid time, GMT+1):
+   • Tuesday, December 1, 3:30 PM–4:30 PM (11:30 AM–12:30 PM in Santiago)
+   • Wednesday, December 2, 7:00 PM–8:00 PM (3:00 PM–4:00 PM in Santiago)
+   • Thursday, December 3, 4:00 PM–5:00 PM (12:00 PM–1:00 PM in Santiago)
+
+   Would any of these work for you?
+   ```
+
+2. While you wait, the three slots are **striped** in the week, count as
+   **busy** in free time and new picks, show in the agenda as *held, waiting for
+   an answer*, and are never shown as your next meeting.
+3. She answers Wednesday. **Confirm** it: it moves to your calendar under its
+   real title (inviting her, if you typed her email) and the other two are
+   released. Or **Release all** if it fell through.
+4. If nobody answers, the holds stay until you decide; you can also have them
+   released after 3 days or a week.
+
+Because the holds are real HEY events, you see them on your phone and on HEY's
+website too.
+
+### Keyboard
+
+| key | |
+|---|---|
+| <kbd>Esc</kbd> | close |
+| <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>j</kbd> <kbd>k</kbd> | pick an event; <kbd>Enter</kbd> opens it in HEY |
+| <kbd>u</kbd> | join the picked (or current) meeting |
+| <kbd>w</kbd> | agenda ↔ week |
+| <kbd>←</kbd> <kbd>→</kbd> | previous / next week; <kbd>t</kbd> back to this week |
+| <kbd>c</kbd> | copy the event, or the open proposal's message |
+| <kbd>p</kbd> | step through proposals waiting for an answer |
+
+## Requirements
+
+- **Omarchy** with shell plugins (Omarchy 4 "Quattro" or later).
+- A **HEY** account with HEY Calendar.
+- The **HEY CLI**, signed in. It's in Omarchy's package repository:
+
+  ```bash
+  omarchy pkg add hey-cli
+  hey auth login
+  ```
+
+Everything else it uses (`timedatectl`, `zdump`, `setpriv`, `timeout`) ships
+with every Omarchy install.
 
 ## Install
 
 ```bash
-git clone <this repo> ~/.config/omarchy/plugins/rodrigo.hey-calendar
-omarchy bar put rodrigo.hey-calendar --before omarchy.elsewhen
-omarchy restart shell   # needed after editing plugin QML
+omarchy plugin add https://github.com/lordyoyi/heyday.git --enable
 ```
 
-Requires `hey` signed in (`hey auth login`).
+It asks where in the bar to put it (it suggests next to the clock).
 
-## Use
+**Try it before connecting HEY.** The demo shows an invented week and a
+proposal; nothing is read from or written to HEY, and the agenda's footer says
+*Demo week* while it's on:
 
-- Left click: agenda (or join, when a meeting with a link is starting). Right click: agenda. Middle click: refresh.
-- `omarchy-shell rodrigo.hey-calendar toggle|open|week|close|refresh`, `step 1|-1` (what the scroll wheel does), `cycle` (agenda → week → closed), `join` (the meeting that's on or next), `glow`, `compose 2026-12-15T10:00 60`, `pick 2026-12-15T10:00 60` (adds a slot), `zone America/Mexico_City` (`""` for yours)
-- Suggested keys (Hyprland `bindings.lua`): `o.bind("SUPER + ALT + C", "HEY Calendar", "omarchy-shell rodrigo.hey-calendar cycle")` and `o.bind("SUPER + ALT + J", "Join meeting", "omarchy-shell rodrigo.hey-calendar join")`
-- `omarchy-shell rodrigo.hey-calendar preview 2026-12-07T12:20` pretends it is that time (for screenshots); `preview ""` goes back.
+```bash
+omarchy-shell io.github.lordyoyi.heyday demo true    # and: demo false
+```
 
-Proposals are kept in `~/.local/state/rodrigo.hey-calendar/proposals.json`; the holds themselves live in HEY.
+**Suggested shortcuts**, in `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + ALT + C", "Heyday", "omarchy-shell io.github.lordyoyi.heyday cycle")  -- agenda → week → closed
+o.bind("SUPER + ALT + J", "Join meeting", "omarchy-shell io.github.lordyoyi.heyday join")
+```
+
+## Update and remove
+
+```bash
+omarchy plugin update io.github.lordyoyi.heyday
+```
+
+To remove it, first release any proposal still waiting (their holds are events
+in your Maybe calendar, and Heyday is what keeps track of them), then:
+
+```bash
+omarchy plugin remove io.github.lordyoyi.heyday
+rm -r ~/.local/state/io.github.lordyoyi.heyday   # the list of proposals
+```
+
+and delete the two shortcut lines if you added them.
 
 ## Settings
 
@@ -40,27 +197,58 @@ In the widget's entry in `~/.config/omarchy/shell.json`:
 
 | key | default | |
 |---|---|---|
-| `meetingStart`, `meetingEnd` | `"10:00"`, `"18:00"` | your meeting hours, used for free gaps and shading |
+| `meetingStart`, `meetingEnd` | `"10:00"`, `"18:00"` | your meeting hours: free gaps, shading, free hours per day |
 | `meetingDays` | `[1,2,3,4,5]` | weekdays, 0 = Sunday |
-| `lookaheadMinutes` | `180` | how far ahead the bar shows the next appointment |
-| `soonMinutes` | `15` | when it starts counting down |
+| `lookaheadMinutes` | `180` | how far ahead the bar shows the next meeting |
+| `soonMinutes` | `15` | when the countdown starts |
+| `startGlow` | `true` | the bar glows when a meeting starts |
 | `emoji` | `"auto"` | `"hide"` drops emoji from titles in the bar |
 | `openWith` | `"app"` | `"browser"` opens events in the browser instead of the HEY web app |
-| `timeFormat` | `"auto"` | `"24h"` or `"12h"`; auto follows the bar clock's format, then the language |
+| `timeFormat` | `"auto"` | `"24h"` or `"12h"`; auto follows the bar clock, then the language |
 | `maxTitleWidth` | `220` | title width in the bar |
-| `calendars` | `{}` | per calendar: `{"Gmail": {"color": "green"}, "FEN": {"hidden": true}}` |
+| `calendars` | `{}` | per calendar, by name: `{"Work": {"color": "blue"}, "Holidays": {"hidden": true}}` |
+
+## Privacy, and what it runs
+
+Heyday has no server and makes no network requests of its own. Everything goes
+through the `hey` command on your machine, with your own login:
+
+| command | when |
+|---|---|
+| `hey event week --json`, `hey watch` | reading this week and next, and staying current |
+| `hey calendar list --json` | finding where events can go, and your Maybe calendar |
+| `hey event add` | **Book**, **Block**, and the holds of **Propose** |
+| `hey event edit <id> --calendar … --title …` | **Confirm** (moving a hold to your calendar) |
+| `hey event delete <id>` | releasing holds: only events on a Maybe calendar that Heyday made |
+| `timedatectl`, `zdump`, `date` | your time zone, and the clocks of other cities |
+
+The list of open proposals is a small JSON file in
+`~/.local/state/io.github.lordyoyi.heyday/`. Links (Join, Open in HEY) open
+only when you click them, and text from HEY is always shown as plain text.
 
 ## Languages
 
-Follows the language picked in Omarchy (Setup › Region › Language), live, dates and times included. Ships English, Spanish, Portuguese (Portugal and Brazil), French, German, Italian, Dutch, Japanese and Simplified Chinese; other languages fall back to English text with their own date formats. Catalogs are in `i18n/`.
+Follows the language picked in Omarchy (Setup › Region › Language), live, dates
+and times included: English, Spanish, Portuguese (Portugal and Brazil), French,
+German, Italian, Dutch, Japanese and Simplified Chinese. The proposal message
+can be switched to English with one click. Other languages fall back to English
+text with their own date formats. The catalogs are in `i18n/`, and new ones are
+welcome.
 
-## Tests
+## Development
 
 ```bash
-TZ=America/Santiago node --test tests/
+TZ=America/Santiago node --test tests/   # the logic: parsing, free time, holds, zones, messages
+omarchy restart shell                    # after editing QML
+omarchy-shell io.github.lordyoyi.heyday preview 2026-12-07T10:50   # pretend it's that time; preview "" to stop
 ```
 
-## Roadmap
+`Model.js` is plain JavaScript with no Qt in it, so Node tests it.
+`Service.qml` runs one `hey watch` for every bar, keeps the weeks and the
+proposals, and queues the `hey` commands. `BarWidget.qml` is the pill and the
+card; `AgendaView.qml`, `WeekView.qml` and `Planner.qml` (the side panel) are
+what's inside.
 
-- Proposals answered from the message itself (a booking link instead of a copied list).
-- Other calendar sources besides HEY.
+## License
+
+[MIT](LICENSE) © 2026 Rodrigo Rojo

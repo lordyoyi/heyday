@@ -98,5 +98,6 @@
   "zone.early": "cedo lá",
   "zone.late": "tarde lá",
   "hold.agenda": "reservado, aguardando resposta",
-  "proposal.releasing": "Liberando no HEY…"
+  "proposal.releasing": "Liberando no HEY…",
+  "status.demo": "Semana demo: nada vai para o HEY"
 }

@@ -98,5 +98,6 @@
   "zone.early": "early there",
   "zone.late": "late there",
   "hold.agenda": "held, waiting for an answer",
-  "proposal.releasing": "Releasing in HEY…"
+  "proposal.releasing": "Releasing in HEY…",
+  "status.demo": "Demo week — nothing goes to HEY"
 }

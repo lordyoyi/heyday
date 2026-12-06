@@ -98,5 +98,6 @@
   "zone.early": "dort früh",
   "zone.late": "dort spät",
   "hold.agenda": "reserviert, wartet auf Antwort",
-  "proposal.releasing": "Gebe in HEY frei…"
+  "proposal.releasing": "Gebe in HEY frei…",
+  "status.demo": "Demo-Woche: nichts geht an HEY"
 }

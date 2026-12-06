@@ -70,8 +70,9 @@ Item {
 
   function weekEvents(key) {
     var list = weeks[key]
-    if (list === undefined) return null
     var from = Date.parse(key + "T00:00:00")
+    if (demo) return Model.withHolds(shown(demoWeek(key)), shownProposals, from, Model.addDays(from, 7))
+    if (list === undefined) return null
     return Model.withHolds(shown(Model.visibleEvents(list, calendarOverrides)), shownProposals, from, Model.addDays(from, 7))
   }
 
@@ -128,6 +129,7 @@ Item {
       }
     }
     all.sort(function(a, b) { return a.start - b.start })
+    if (demo) all = demoWeek(thisWeekKey()).concat(demoWeek(nextWeekKey()))
     events = Model.withHolds(shown(Model.visibleEvents(all, calendarOverrides)), shownProposals)
   }
 
@@ -135,6 +137,7 @@ Item {
 
   // ---- opening things ----
   function openInHey(event) {
+    if (demo) return
     var url = event && event.heyUrl ? event.heyUrl : "https://app.hey.com/calendar"
     if (!Model.isHttpsUrl(url)) return
     if (String(settings.openWith || "app") === "browser") Qt.openUrlExternally(url)
@@ -142,6 +145,7 @@ Item {
   }
 
   function join(event) {
+    if (demo) return
     var url = event ? Model.isHttpsUrl(event.joinUrl) : ""
     if (url) Qt.openUrlExternally(url)
   }
@@ -275,6 +279,7 @@ Item {
   // One event, or the same title over several slots (opts.slots), on one calendar.
   function addEvent(opts) {
     if (creating) return false
+    if (demo) return demoAdd(opts)
     var slots = opts.slots || [{ start: opts.start, end: opts.end }]
     var cmds = []
     for (var i = 0; i < slots.length; i++) {
@@ -327,13 +332,13 @@ Item {
       var op = root._op
       root._op = null
       try { if (op && op.done) op.done(exitCode, String(opOut.text || ""), String(opErr.text || "")) }
-      catch (e) { console.warn("rodrigo.hey-calendar: " + e) }
+      catch (e) { console.warn("heyday: " + e) }
       root.runOps()
     }
   }
 
   // ---- proposals: times offered and held on the Maybe calendar until one is confirmed ----
-  readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/rodrigo.hey-calendar"
+  readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/io.github.lordyoyi.heyday"
   property var proposals: []
   property var recentZones: []
   property var holdCalendarId: null
@@ -345,6 +350,7 @@ Item {
 
 
   function saveProposals() {
+    if (demo) return
     proposalsFile.setText(Model.serializeProposals(proposals, recentZones))
   }
 
@@ -371,6 +377,7 @@ Item {
   // Hold each slot on the Maybe calendar under `holdTitle`; remember the proposal.
   function propose(opts) {
     if (working) return false
+    if (demo) return demoPropose(opts)
     var title = Model.cleanTitle(opts.title)
     var slots = opts.slots || []
     if (title === "" || slots.length === 0) return false
@@ -401,6 +408,7 @@ Item {
   // someone, if given) while the others are deleted alongside. The others leave
   // the view at once; any HEY couldn't delete come back as a proposal of their own.
   function confirmHold(id, index, opts) {
+    if (demo) return demoConfirm(id, index, opts)
     var p = proposalById(id)
     if (!p || working || releasing[p.id] || index < 0 || index >= p.holds.length) return false
     var o = opts || {}
@@ -452,6 +460,7 @@ Item {
   // Let every hold of a proposal go. It leaves the view at once; the deletes
   // run side by side, and any HEY refused come back as the proposal.
   function releaseProposal(id) {
+    if (demo) return demoRelease(id)
     var p = proposalById(id)
     if (!p || releasing[p.id]) return false
     var ids = []
@@ -502,7 +511,7 @@ Item {
   property var goneIds: ({})
   property var releasing: ({})         // proposal id -> true while its holds are deleted
   readonly property bool releasingNow: Object.keys(releasing).length > 0
-  readonly property var shownProposals: proposals.filter(function(p) { return !root.releasing[p.id] })
+  readonly property var shownProposals: (demo ? demoProposals : proposals).filter(function(p) { return !root.releasing[p.id] })
   onShownProposalsChanged: rebuild()
   onGoneIdsChanged: rebuild()
 
@@ -523,7 +532,7 @@ Item {
   function runAlongside(cmd, done) {
     var proc = alongside.createObject(root, { command: cmd })
     proc.doneWith.connect(function(code, out, err) {
-      try { done(code, out, err) } catch (e) { console.warn("rodrigo.hey-calendar: " + e) }
+      try { done(code, out, err) } catch (e) { console.warn("heyday: " + e) }
       Qt.callLater(function() { proc.destroy() })
     })
     proc.running = true
@@ -542,6 +551,7 @@ Item {
   }
 
   function setExpiry(id, expiry) {
+    if (demo) { demoProposals = demoProposals.map(function(p) { return p.id === id ? root.withExpiry(p, expiry) : p }); return }
     var changed = false
     var next = proposals.map(function(p) {
       if (p.id !== id || p.expiry === expiry) return p
@@ -558,7 +568,7 @@ Item {
   }
 
   function checkExpiry() {
-    if (!proposalsLoaded || working) return
+    if (demo || !proposalsLoaded || working) return
     for (var i = 0; i < proposals.length; i++) {
       if (!releasing[proposals[i].id] && Model.proposalExpired(proposals[i], Date.now())) releaseProposal(proposals[i].id)
     }
@@ -591,6 +601,99 @@ Item {
     onLoadFailed: root.proposalsLoaded = true
   }
 
+  // ---- demo: an invented week, nothing read from or written to HEY ----
+  property bool demo: false
+  property var demoProposals: []
+  property var demoExtra: []           // events made while trying the demo
+  property var _realCalendars: []
+  readonly property var demoCalendars: [Model.DEMO_CALENDARS.work, Model.DEMO_CALENDARS.personal, Model.DEMO_CALENDARS.family]
+
+  function setDemo(on) {
+    if (on === demo) return
+    if (on) {
+      _realCalendars = calendars
+      demoExtra = []
+      demoProposals = [Model.demoProposal(Model.weekStart(Date.now()))]
+      demo = true
+      calendars = demoCalendars
+    } else {
+      demo = false
+      calendars = _realCalendars
+      demoProposals = []
+      demoExtra = []
+      refresh()
+    }
+    rebuild()
+  }
+
+  function demoWeek(key) {
+    var from = Date.parse(key + "T00:00:00")
+    var list = Model.parseWeek(Model.demoWeekText(from)).events
+    var to = Model.addDays(from, 7)
+    return list.concat(demoExtra.filter(function(e) { return e.start < to && e.end > from }))
+  }
+
+  function demoCalendar(id) {
+    for (var i = 0; i < demoCalendars.length; i++) if (demoCalendars[i].id === id) return demoCalendars[i]
+    return demoCalendars[0]
+  }
+
+  function demoEvent(title, start, end, calendarId) {
+    var raw = { id: 990000 + demoExtra.length, title: title, starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(),
+                calendar: demoCalendar(calendarId), attendance_status: "accepted" }
+    return Model.parseWeek(JSON.stringify({ ok: true, data: [raw] })).events[0]
+  }
+
+  function demoAdd(opts) {
+    var slots = opts.slots || [{ start: opts.start, end: opts.end }]
+    var made = slots.map(function(s) { return root.demoEvent(Model.cleanTitle(opts.title), s.start, s.end, opts.calendarId) })
+    demoExtra = demoExtra.concat(made)
+    rebuild()
+    created()
+    return true
+  }
+
+  function demoPropose(opts) {
+    var title = Model.cleanTitle(opts.title)
+    if (title === "" || !opts.slots || opts.slots.length === 0) return false
+    var p = { id: "demo-" + Date.now(), title: title, holdTitle: Model.cleanTitle(opts.holdTitle || title), created: Date.now(), expiry: "never",
+              zone: Model.validTimeZone(opts.zone) ? opts.zone : "", calendarId: opts.calendarId,
+              holds: opts.slots.map(function(s) { return { eventId: "", start: s.start, end: s.end } }) }
+    demoProposals = demoProposals.concat([p])
+    proposed(p.id)
+    return true
+  }
+
+  function demoConfirm(id, index, opts) {
+    var p = null
+    for (var i = 0; i < demoProposals.length; i++) if (demoProposals[i].id === id) p = demoProposals[i]
+    if (!p || index < 0 || index >= p.holds.length) return false
+    var kept = p.holds[index]
+    demoExtra = demoExtra.concat([demoEvent(p.title, kept.start, kept.end, p.calendarId)])
+    demoProposals = demoProposals.filter(function(q) { return q.id !== id })
+    settled("confirmed", id, p.title + "|" + kept.start + "|" + kept.end + "|" + (p.holds.length - 1))
+    return true
+  }
+
+  function demoRelease(id) {
+    var p = null
+    for (var i = 0; i < demoProposals.length; i++) if (demoProposals[i].id === id) p = demoProposals[i]
+    if (!p) return false
+    demoProposals = demoProposals.filter(function(q) { return q.id !== id })
+    settled("released", id, p.title + "|" + p.holds.length)
+    return true
+  }
+
+  function withExpiry(p, expiry) {
+    var copy = {}
+    for (var k in p) copy[k] = p[k]
+    copy.expiry = expiry
+    copy.created = Date.now()
+    return copy
+  }
+
+  onDemoExtraChanged: rebuild()
+
   // ---- other time zones ----
   property var zoneInfo: ({})          // zone -> { transitions, now }
   property var allZones: []
@@ -598,7 +701,7 @@ Item {
   property string _zoneNow: ""
 
   function rememberZone(zone) {
-    if (!Model.validTimeZone(zone) || zone === timeZone) return
+    if (demo || !Model.validTimeZone(zone) || zone === timeZone) return
     var list = [zone].concat(recentZones.filter(function(z) { return z !== zone })).slice(0, 6)
     if (list.join() === recentZones.join()) return
     recentZones = list
@@ -667,7 +770,8 @@ Item {
     stdout: StdioCollector { id: calendarsOut; waitForEnd: true }
     onExited: function(exitCode) {
       if (exitCode !== 0) return
-      root.calendars = Model.writableCalendars(calendarsOut.text)
+      var writable = Model.writableCalendars(calendarsOut.text)
+      if (root.demo) root._realCalendars = writable; else root.calendars = writable
       root.holdCalendarId = Model.holdCalendar(calendarsOut.text)
     }
   }

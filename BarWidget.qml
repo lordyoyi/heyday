@@ -5,11 +5,11 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// HEY Calendar in the bar: the next appointment at a glance, a card with
+// Heyday: HEY Calendar in the bar: the next appointment at a glance, a card with
 // today's and tomorrow's agenda, and a week view that opens from it.
 BarWidget {
   id: root
-  moduleName: "rodrigo.hey-calendar"
+  moduleName: "io.github.lordyoyi.heyday"
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -159,9 +159,9 @@ BarWidget {
   }
   function refresh() { if (service) service.refresh() }
 
-  // omarchy-shell rodrigo.hey-calendar toggle|open|week|close|refresh
+  // omarchy-shell io.github.lordyoyi.heyday toggle|open|week|close|refresh
   ShellIpc {
-    target: "rodrigo.hey-calendar"
+    target: "io.github.lordyoyi.heyday"
     function toggle(): void { root.toggle() }
     function open(): void { root.open() }
     function week(): void { root.openWeek() }
@@ -187,6 +187,8 @@ BarWidget {
     // Read the week in another zone ("America/Mexico_City"); "" goes back to yours.
     function zone(name: string): void { root.setZone(name === "" ? root.ownZone : name) }
     function join(): void { root.joinNow() }
+    // Try Heyday on an invented week (nothing is read from or written to HEY): demo true|false.
+    function demo(on: bool): void { if (root.service) root.service.setDemo(on) }
     // Try the start-of-meeting glow.
     function glow(): void { root.startGlow(root.current) }
     function preview(when: string): void {

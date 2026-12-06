@@ -1,4 +1,4 @@
-// Pure logic for the HEY Calendar widget: parsing `hey event week --json`,
+// Pure logic for Heyday, the HEY Calendar widget: parsing `hey event week --json`,
 // choosing what the bar shows, building the agenda and laying out the week.
 // No QML in here, so node can test it (tests/model.test.js).
 
@@ -750,6 +750,81 @@ function proposalExpired(p, nowMs) {
   return span > 0 && p.created > 0 && nowMs >= p.created + span
 }
 
+// ---------- demo: an invented week, for trying Heyday and for screenshots ----------
+
+var DEMO_CALENDARS = {
+  work: { id: 9001, name: "Work", color: "blue", kind: "normal" },
+  personal: { id: 9002, name: "Personal", color: "green", kind: "normal" },
+  family: { id: 9003, name: "Family", color: "purple", kind: "normal" },
+  maybe: { id: 9004, name: "Maybe", color: "black", kind: "maybe" }
+}
+
+// [day (0 = Monday), from, to, title, calendar, extra]
+var DEMO_WEEK = [
+  [0, "09:30", "10:00", "Standup", "work", { join: "https://meet.google.com/abc-defg-hij" }],
+  [0, "11:00", "12:00", "Design review", "work", { location: "Studio B" }],
+  [0, "13:00", "14:00", "Lunch with Maya", "personal", { location: "Café Lisboa" }],
+  [0, "16:00", "17:30", "Focus: Q1 plan", "work"],
+  [1, "09:30", "10:00", "Standup", "work", { join: "https://meet.google.com/abc-defg-hij" }],
+  [1, "10:00", "11:00", "Product sync", "work", { join: "https://zoom.us/j/5550100" }],
+  [1, "15:00", "15:45", "Dentist", "personal", { location: "Clínica Norte" }],
+  [1, "18:30", "20:00", "🧗 Climbing", "personal"],
+  [2, "09:30", "10:00", "Standup", "work", { join: "https://meet.google.com/abc-defg-hij" }],
+  [2, "10:30", "11:30", "Interview: frontend", "work", { join: "https://meet.google.com/xyz-uvwx-rst" }],
+  [2, "12:00", "13:00", "Roadmap with Sam", "work"],
+  [2, "12:30", "13:30", "Vendor call", "work", { join: "https://teams.microsoft.com/l/meetup-join/demo" }],
+  [2, "17:00", "18:00", "🧘 Yoga", "personal"],
+  [3, "09:30", "10:00", "Standup", "work", { join: "https://meet.google.com/abc-defg-hij" }],
+  [3, "11:00", "11:45", "1:1 with Alex", "work", { join: "https://meet.google.com/qrs-tuvw-xyz" }],
+  [3, "14:00", "16:00", "Workshop prep", "work"],
+  [3, "16:30", "17:00", "Coffee with Priya", "work", { tentative: true }],
+  [3, "19:30", "21:30", "🍝 Dinner at Inés", "family", { location: "Inés's place" }],
+  [4, "09:30", "10:00", "Standup", "work", { join: "https://meet.google.com/abc-defg-hij" }],
+  [4, "10:00", "12:00", "Deep work", "work"],
+  [4, "15:00", "16:00", "Team retro", "work", { join: "https://meet.google.com/ret-roro-ret" }],
+  [4, "allday", "", "🚀 Release day", "work"],
+  [5, "10:00", "12:00", "🥕 Farmers market", "family"]
+]
+
+function demoAt(dayMs, clock) {
+  var p = clock.split(":")
+  var d = new Date(dayMs)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), Number(p[0]), Number(p[1])).getTime()
+}
+
+// The invented week starting at `mondayMs`, as `hey event week --json` would answer.
+function demoWeekText(mondayMs) {
+  var data = []
+  for (var i = 0; i < DEMO_WEEK.length; i++) {
+    var r = DEMO_WEEK[i]
+    var day = addDays(mondayMs, r[0])
+    var x = r[5] || {}
+    var ev = { id: 900000 + Math.round(mondayMs / DAY) % 1000 * 100 + i, title: r[3], calendar: DEMO_CALENDARS[r[4]],
+               attendance_status: x.tentative ? "pending" : "accepted" }
+    if (r[1] === "allday") {
+      var d = new Date(day)
+      ev.starts_at = ev.ends_at = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString()
+    } else {
+      ev.starts_at = new Date(demoAt(day, r[1])).toISOString()
+      ev.ends_at = new Date(demoAt(day, r[2])).toISOString()
+    }
+    if (x.location) ev.location = x.location
+    if (x.join) ev.join_link = { url: x.join }
+    data.push(ev)
+  }
+  return JSON.stringify({ ok: true, data: data })
+}
+
+// A proposal waiting for an answer, sent to Madrid, in the week of `mondayMs`.
+function demoProposal(mondayMs) {
+  var holds = [[1, "11:30", "12:30"], [2, "15:00", "16:00"], [3, "12:00", "13:00"]]
+  return {
+    id: "demo-proposal", title: "Intro call with Lucía", holdTitle: "Intro call with Lucía?", created: mondayMs,
+    expiry: "never", zone: "Europe/Madrid", calendarId: DEMO_CALENDARS.work.id,
+    holds: holds.map(function(h) { var day = addDays(mondayMs, h[0]); return { eventId: "", start: demoAt(day, h[1]), end: demoAt(day, h[2]) } })
+  }
+}
+
 // ---------- other time zones ----------
 
 var MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 }
@@ -1123,6 +1198,6 @@ if (typeof module !== "undefined") {
     freeMinutes: freeMinutes, busyMinutes: busyMinutes, agendaRows: agendaRows, layoutDay: layoutDay,
     spanningItems: spanningItems, visibleHours: visibleHours, themeSlot: themeSlot, parseColors: parseColors,
     calendarColor: calendarColor, visibleEvents: visibleEvents, weekCommand: weekCommand,
-    watchCommand: watchCommand, watchLine: watchLine, meetingKind: meetingKind, validEmail: validEmail, validEventId: validEventId, confirmCommand: confirmCommand, deleteCommand: deleteCommand, createdEventId: createdEventId, holdCalendar: holdCalendar, parseProposals: parseProposals, serializeProposals: serializeProposals, holdFor: holdFor, markHeld: markHeld, withHolds: withHolds, expiryMs: expiryMs, proposalExpired: proposalExpired, parseZdump: parseZdump, parseUtcOffset: parseUtcOffset, offsetAt: offsetAt, gmtLabel: gmtLabel, wallParts: wallParts, CITIES: CITIES, foldText: foldText, cityName: cityName, cityForZone: cityForZone, canonicalZone: canonicalZone, buildMessage: buildMessage, searchCities: searchCities, MESSAGES: MESSAGES, messageLang: messageLang, fill: fill, writableCalendars: writableCalendars, validTimeZone: validTimeZone, cleanTitle: cleanTitle, addEventCommand: addEventCommand, snap: snap, draftAt: draftAt, countdownFill: countdownFill, conflicts: conflicts, nextEventAfter: nextEventAfter, upcoming: upcoming, dayStrip: dayStrip, joinLabel: joinLabel, isMeetingDay: isMeetingDay
+    watchCommand: watchCommand, watchLine: watchLine, meetingKind: meetingKind, validEmail: validEmail, validEventId: validEventId, confirmCommand: confirmCommand, deleteCommand: deleteCommand, createdEventId: createdEventId, holdCalendar: holdCalendar, parseProposals: parseProposals, serializeProposals: serializeProposals, holdFor: holdFor, markHeld: markHeld, withHolds: withHolds, expiryMs: expiryMs, proposalExpired: proposalExpired, parseZdump: parseZdump, parseUtcOffset: parseUtcOffset, offsetAt: offsetAt, gmtLabel: gmtLabel, wallParts: wallParts, CITIES: CITIES, foldText: foldText, cityName: cityName, cityForZone: cityForZone, canonicalZone: canonicalZone, buildMessage: buildMessage, DEMO_CALENDARS: DEMO_CALENDARS, demoWeekText: demoWeekText, demoProposal: demoProposal, searchCities: searchCities, MESSAGES: MESSAGES, messageLang: messageLang, fill: fill, writableCalendars: writableCalendars, validTimeZone: validTimeZone, cleanTitle: cleanTitle, addEventCommand: addEventCommand, snap: snap, draftAt: draftAt, countdownFill: countdownFill, conflicts: conflicts, nextEventAfter: nextEventAfter, upcoming: upcoming, dayStrip: dayStrip, joinLabel: joinLabel, isMeetingDay: isMeetingDay
   }
 }
