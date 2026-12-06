@@ -13,7 +13,7 @@ jobs:
         with:
           node-version: 22
       - name: Logic tests
-        run: TZ=America/Santiago node --test tests/
+        run: TZ=America/Santiago node --test tests/*.test.js
       - name: JSON files parse
         run: for f in manifest.json i18n/*.json; do node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))" || exit 1; done
       - name: Every language has every key English has

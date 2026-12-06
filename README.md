@@ -238,7 +238,7 @@ welcome.
 ## Development
 
 ```bash
-TZ=America/Santiago node --test tests/   # the logic: parsing, free time, holds, zones, messages
+TZ=America/Santiago node --test tests/*.test.js   # the logic: parsing, free time, holds, zones, messages
 omarchy restart shell                    # after editing QML
 omarchy-shell io.github.lordyoyi.heyday preview 2026-12-07T10:50   # pretend it's that time; preview "" to stop
 ```

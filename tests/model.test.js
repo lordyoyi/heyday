@@ -1,4 +1,4 @@
-// Run: TZ=America/Santiago node --test tests/
+// Run: TZ=America/Santiago node --test tests/*.test.js
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const M = require("../Model.js")
