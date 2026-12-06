@@ -50,7 +50,6 @@ Column {
   }
 
   function t(key) { return strings ? strings.t(key) : key }
-  function loc() { return Qt.locale(Commons.I18n.formatLocale) }
   function dayMs(i) { return Model.addDays(weekMs, i) }
 
   readonly property var selected: {
@@ -87,7 +86,7 @@ Column {
       PlainText {
         anchors.verticalCenter: parent.verticalCenter
         leftPadding: Style.space(8)
-        text: view.loc().toString(new Date(view.weekMs), "d MMM") + " – " + view.loc().toString(new Date(view.dayMs(6)), "d MMM yyyy")
+        text: view.widget.monthDay(view.weekMs) + " – " + view.widget.monthDay(view.dayMs(6)) + (new Date(view.dayMs(6)).getFullYear() !== new Date(view.nowMs).getFullYear() ? " " + new Date(view.dayMs(6)).getFullYear() : "")
         font.pixelSize: Style.font.subtitle
         font.bold: true
       }
@@ -108,7 +107,7 @@ Column {
         rightPadding: Style.space(6)
         color: view.dim
         font.pixelSize: Style.font.caption
-        text: view.strings ? view.strings.t("week.meetingHours").arg(Model.hm(Model.dayStart(0) + view.hours.start * Model.MINUTE)).arg(Model.hm(Model.dayStart(0) + view.hours.end * Model.MINUTE)) : ""
+        text: view.strings ? view.strings.t("week.meetingHours").arg(view.widget.time(Model.dayStart(view.nowMs) + view.hours.start * Model.MINUTE)).arg(view.widget.time(Model.dayStart(view.nowMs) + view.hours.end * Model.MINUTE)) : ""
       }
       Button { text: view.t("agenda"); bordered: true; onClicked: view.widget.mode = "agenda" }
     }
@@ -134,7 +133,7 @@ Column {
         PlainText {
           id: dayName
           anchors.centerIn: parent
-          text: view.loc().toString(new Date(view.dayMs(parent.index)), "ddd d")
+          text: view.widget.weekday(view.dayMs(parent.index), false) + " " + view.widget.dayNumber(view.dayMs(parent.index))
           color: parent.today ? Commons.Color.popups.background : (Model.isMeetingDay(view.dayMs(parent.index), view.hours) ? view.fg : view.dim)
           font.pixelSize: Style.font.body
           font.bold: parent.today
@@ -167,7 +166,7 @@ Column {
           elide: Text.ElideRight
           font.pixelSize: Style.font.caption
           color: parent.picked ? Commons.Color.popups.background : view.fg
-          text: modelData.event.title + (modelData.event.allDay ? "" : " · " + Model.hm(modelData.event.start) + " → " + Model.hm(modelData.event.end))
+          text: modelData.event.title + (modelData.event.allDay ? "" : " · " + view.widget.time(modelData.event.start) + " → " + view.widget.time(modelData.event.end))
         }
         TapHandler { onTapped: view.widget.selectedId = modelData.event.id }
       }
@@ -211,10 +210,11 @@ Column {
         height: view.hourH
         Rectangle { x: view.gutter; width: parent.width - view.gutter; height: 1; color: view.line }
         PlainText {
+          visible: parent.index > 0
           width: view.gutter - Style.space(6)
           horizontalAlignment: Text.AlignRight
-          y: -Math.round(implicitHeight / 2) + (parent.index === 0 ? Math.round(implicitHeight / 2) : 0)
-          text: (view.range.first + parent.index < 10 ? "0" : "") + (view.range.first + parent.index) + ":00"
+          y: -Math.round(implicitHeight / 2)
+          text: view.widget.hourLabel(Model.dayStart(view.weekMs) + (view.range.first + parent.index) * Model.HOUR)
           color: view.dim
           font.pixelSize: Style.font.caption
         }
@@ -254,7 +254,7 @@ Column {
           }
           PlainText {
             visible: parent.parent.height > Style.space(30)
-            text: Model.hm(modelData.event.start) + "–" + Model.hm(modelData.event.end)
+            text: view.widget.time(modelData.event.start) + "–" + view.widget.time(modelData.event.end)
             color: parent.parent.picked ? Commons.Color.popups.background : view.dim
             font.pixelSize: Style.font.caption
           }
@@ -295,7 +295,7 @@ Column {
         horizontalAlignment: Text.AlignHCenter
         readonly property bool meeting: Model.isMeetingDay(view.dayMs(index), view.hours)
         readonly property int minutes: meeting ? Model.freeMinutes(Model.eventsOnDay(view.list, view.dayMs(index)), view.dayMs(index), view.hours) : 0
-        text: !meeting ? "—" : Model.duration(minutes)
+        text: !meeting ? "—" : view.widget.dur(minutes)
         color: meeting && minutes > 0 ? view.accent : view.dim
         font.pixelSize: Style.font.bodySmall
         font.bold: meeting
@@ -355,8 +355,8 @@ Column {
           text: {
             var e = view.selected
             if (!e) return ""
-            var when = e.allDay ? view.loc().toString(new Date(e.start), "ddd d MMM") + " · " + view.t("allDay")
-              : view.loc().toString(new Date(e.start), "ddd d MMM") + " · " + Model.hm(e.start) + "–" + Model.hm(e.end)
+            var day = view.widget.weekday(e.start, false) + " " + view.widget.monthDay(e.start)
+            var when = day + " · " + (e.allDay ? view.t("allDay") : view.widget.span(e.start, e.end))
             var parts = [when]
             if (e.calendarName) parts.push(e.calendarName)
             if (e.tentative) parts.push(view.t("tentative"))

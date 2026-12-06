@@ -312,12 +312,38 @@ function barState(events, nowMs, options) {
   return state
 }
 
-// "1 h 20 min", "45 min", "3 h"
-function duration(minutes) {
+// "1 h 20 min", "45 min", "3 h". `fmt` carries the language's patterns
+// ({ min: "%1 min", h: "%1 h", hm: "%1 h %2 min" }).
+function duration(minutes, fmt) {
+  var f = fmt || { min: "%1 min", h: "%1 h", hm: "%1 h %2 min" }
   var m = Math.max(0, Math.round(minutes))
-  if (m < 60) return m + " min"
+  if (m < 60) return String(f.min).replace("%1", m)
   var h = Math.floor(m / 60), r = m % 60
-  return r === 0 ? h + " h" : h + " h " + r + " min"
+  return r === 0 ? String(f.h).replace("%1", h) : String(f.hm).replace("%1", h).replace("%2", r)
+}
+
+// Strips the year from a Qt date format: "dddd, MMMM d, yyyy" -> "dddd, MMMM d",
+// "dddd, d 'de' MMMM 'de' yyyy" -> "dddd, d 'de' MMMM", "yyyy年M月d日dddd" -> "M月d日dddd".
+function withoutYear(format) {
+  return String(format || "")
+    .replace(/[\s,]*(?:'[^']*'\s*)?y+(?:\s*[年년])?[\s,.]*/g, " ")
+    .replace(/\s+/g, " ").trim()
+}
+
+// Strips the weekday too, and shortens the month: "d MMM", "MMM d", "M月d日".
+function monthDayFormat(format) {
+  return withoutYear(format)
+    .replace(/[\s,]*d{3,4}[\s,]*/g, " ")
+    .replace(/M{4}/g, "MMM")
+    .replace(/\s+/g, " ").trim()
+}
+
+// 12- or 24-hour from a Qt time or date-time format ("HH:mm" vs "h:mm AP").
+function uses24h(format) {
+  var f = String(format || "").replace(/'[^']*'/g, "")
+  if (/H/.test(f)) return true
+  if (/h/.test(f)) return false
+  return null
 }
 
 // ---------- the agenda ----------
@@ -576,7 +602,7 @@ if (typeof module !== "undefined") {
     cleanText: cleanText, isHttpsUrl: isHttpsUrl, dayStart: dayStart, addDays: addDays, weekStart: weekStart,
     dateKey: dateKey, hm: hm, parseClock: parseClock, meetingHours: meetingHours, splitEmoji: splitEmoji,
     normalizeEvent: normalizeEvent, parseWeek: parseWeek, failureText: failureText, isAuthFailure: isAuthFailure,
-    barState: barState, duration: duration, eventsOnDay: eventsOnDay, freeSlots: freeSlots,
+    barState: barState, duration: duration, withoutYear: withoutYear, monthDayFormat: monthDayFormat, uses24h: uses24h, eventsOnDay: eventsOnDay, freeSlots: freeSlots,
     freeMinutes: freeMinutes, busyMinutes: busyMinutes, agendaRows: agendaRows, layoutDay: layoutDay,
     spanningItems: spanningItems, visibleHours: visibleHours, themeSlot: themeSlot, parseColors: parseColors,
     calendarColor: calendarColor, visibleEvents: visibleEvents, weekCommand: weekCommand,

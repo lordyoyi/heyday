@@ -60,18 +60,39 @@ BarWidget {
 
   function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
-  function locale() { return Qt.locale(Commons.I18n.formatLocale) }
+  // ---- language and formats: follow Omarchy's language, live ----
+  readonly property var loc: Qt.locale(Commons.I18n.formatLocale)
+  // 12 or 24 hours: the timeFormat setting, else the bar clock's format, else the locale.
+  readonly property bool use24: {
+    var pick = String(setting("timeFormat", "auto"))
+    if (pick === "24h") return true
+    if (pick === "12h") return false
+    if (service && service.clock24 !== null && service.clock24 !== undefined) return service.clock24
+    var fromLocale = Model.uses24h(loc.timeFormat(Locale.ShortFormat))
+    return fromLocale === null ? true : fromLocale
+  }
+  readonly property var durationFormat: ({ min: strings.t("duration.min"), h: strings.t("duration.h"), hm: strings.t("duration.hm") })
+
+  function time(ms) { return use24 ? Model.hm(ms) : loc.toString(new Date(ms), "h:mm AP") }
+  function hourLabel(ms) { return use24 ? Model.hm(ms) : loc.toString(new Date(ms), "h AP") }
+  function span(a, b) { return time(a) + "–" + time(b) }
+  function dur(minutes) { return Model.duration(minutes, durationFormat) }
+  function cap(s) { s = String(s || ""); return s.length > 0 ? s.charAt(0).toUpperCase() + s.slice(1) : s }
+  function longDate(ms) { return cap(loc.toString(new Date(ms), Model.withoutYear(loc.dateFormat(Locale.LongFormat)))) }
+  function monthDay(ms) { return loc.toString(new Date(ms), Model.monthDayFormat(loc.dateFormat(Locale.LongFormat))) }
+  function weekday(ms, long) { return cap(loc.dayName(new Date(ms).getDay(), long ? Locale.LongFormat : Locale.ShortFormat)) }
+  function dayNumber(ms) { return loc.toString(new Date(ms), "d") }
 
   function rangeText(event) {
     if (event.allDay) return strings.t("allDay")
-    return Model.hm(event.start) + "–" + Model.hm(event.end)
+    return span(event.start, event.end)
   }
 
   function extraText() {
     if (!current) return ""
-    if (info.kind === "soon") return "· " + strings.t("bar.in").arg(Model.duration(info.minutesToStart))
+    if (info.kind === "soon") return "· " + strings.t("bar.in").arg(root.dur(info.minutesToStart))
     if (info.kind === "join") return strings.t("join") + " ↗"
-    if (info.kind === "now") return "· " + strings.t("bar.left").arg(Model.duration(info.minutesLeft))
+    if (info.kind === "now") return "· " + strings.t("bar.left").arg(root.dur(info.minutesLeft))
     return ""
   }
 
@@ -166,7 +187,7 @@ BarWidget {
         textFormat: Text.PlainText
         visible: !root.vertical && info.kind === "next"
         anchors.verticalCenter: parent.verticalCenter
-        text: root.current ? Model.hm(root.current.start) : ""
+        text: root.current ? root.time(root.current.start) : ""
         color: Qt.darker(root.pillFg, 1.3)
         font.family: root.bar ? root.bar.fontFamily : Style.font.family
         font.pixelSize: Style.font.body

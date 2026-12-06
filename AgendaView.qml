@@ -30,18 +30,30 @@ Column {
 
   function t(key) { return strings ? strings.t(key) : key }
 
-  function dayLabel(dayMs, offset) {
-    var name = Qt.locale(Commons.I18n.formatLocale).toString(new Date(dayMs), "dddd d MMMM")
-    return t(offset === 0 ? "today" : "tomorrow") + " · " + name
-  }
-
   function daySummary(dayMs) {
     var list = Model.eventsOnDay(events, dayMs)
     var timed = 0
     for (var i = 0; i < list.length; i++) if (!list[i].allDay) timed++
-    if (!Model.isMeetingDay(dayMs, hours)) return timed === 0 ? "" : strings.tn("count.events", timed).arg(timed)
+    if (timed === 0) return ""
+    var text = strings.tn("count.events", timed).arg(Commons.I18n.formatNumber(timed))
+    if (!Model.isMeetingDay(dayMs, hours)) return text
     var busy = Model.busyMinutes(list, dayMs, hours)
-    return strings.tn("count.events", timed).arg(timed) + (busy > 0 ? " · " + Model.duration(busy) : "")
+    return text + (busy > 0 ? " · " + view.widget.dur(busy) : "")
+  }
+
+  // Under today's date: how full the day is and what comes next.
+  readonly property string heroMeta: {
+    if (!service || !widget) return ""
+    if (!service.loaded) return t("status.loading")
+    var today = Model.dayStart(nowMs)
+    var summary = daySummary(today)
+    var next = null
+    var list = Model.eventsOnDay(events, today)
+    for (var i = 0; i < list.length; i++) if (!list[i].allDay && list[i].start > nowMs) { next = list[i]; break }
+    var parts = [summary !== "" ? summary : t("hero.free")]
+    if (next) parts.push(strings.t("hero.next").arg(widget.time(next.start)))
+    else if (summary !== "") parts.push(t("hero.done"))
+    return parts.join(" · ")
   }
 
   readonly property var days: {
@@ -49,43 +61,50 @@ Column {
     return [today, Model.addDays(today, 1)]
   }
 
-  // Header
-  Item {
-    width: view.width
-    height: Math.max(title.implicitHeight, status.implicitHeight) + Style.space(6)
+  // A calendar page: weekday on a band, the day's number under it.
+  component DateTile: Rectangle {
+    property double dayMs: 0
+    width: Style.space(40)
+    height: Style.space(44)
+    radius: Math.max(4, Style.cornerRadius)
+    color: "transparent"
+    border.width: Math.max(1, Style.space(1.5))
+    border.color: view.accent
+    clip: true
+    Rectangle {
+      width: parent.width
+      height: Style.space(14)
+      color: view.accent
+      PlainText {
+        anchors.centerIn: parent
+        text: view.widget ? view.widget.weekday(parent.parent.dayMs, false).toUpperCase() : ""
+        color: Commons.Color.popups.background
+        font.pixelSize: Math.max(8, Math.round(Style.font.caption * 0.9))
+        font.bold: true
+        font.letterSpacing: 0.8
+      }
+    }
     PlainText {
-      id: title
-      anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
-      text: view.t("agenda")
-      font.pixelSize: Style.font.subtitle
+      anchors.horizontalCenter: parent.horizontalCenter
+      y: Style.space(14)
+      height: parent.height - Style.space(14)
+      verticalAlignment: Text.AlignVCenter
+      text: view.widget ? view.widget.dayNumber(parent.dayMs) : ""
+      font.pixelSize: Style.font.display
       font.bold: true
     }
-    Row {
-      id: status
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(6)
-      Rectangle {
-        anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(6); height: width; radius: width / 2
-        visible: !!view.service && view.service.loaded && view.service.lastError === ""
-        color: view.service && view.service.connected ? Commons.Color.accent : view.dim
-      }
-      PlainText {
-        anchors.verticalCenter: parent.verticalCenter
-        font.pixelSize: Style.font.caption
-        color: view.service && view.service.lastError !== "" ? Commons.Color.urgent : view.dim
-        text: !view.service ? ""
-          : view.service.lastError !== "" ? view.service.lastError
-          : view.service.loading && !view.service.loaded ? view.t("status.loading")
-          : view.service.connected ? view.t("status.live")
-          : view.t("status.fromHey")
-        elide: Text.ElideRight
-        width: Math.min(implicitWidth, view.width * 0.6)
-      }
-    }
   }
+
+  // Header: today's page, its date, how full it is, and whether HEY is live.
+  PanelHero {
+    width: view.width
+    foreground: view.fg
+    title: view.widget ? view.widget.longDate(view.nowMs) : ""
+    meta: view.heroMeta
+    iconComponent: Component { DateTile { dayMs: Model.dayStart(view.nowMs) } }
+  }
+
+  Item { width: 1; height: Style.space(6) }
 
   // Signed out / CLI missing
   Column {
@@ -119,30 +138,38 @@ Column {
 
       readonly property var rows: Model.agendaRows(view.events, modelData, view.nowMs, view.hours)
 
+      // Today is the header above; later days get a section title.
       Item {
+        visible: dayColumn.index > 0
         width: parent.width
-        height: dayTitle.implicitHeight + Style.space(index === 0 ? 8 : 16)
+        height: visible ? dayTitle.implicitHeight + Style.space(18) : Style.space(2)
+        Rectangle {
+          anchors.top: parent.top
+          anchors.topMargin: Style.space(6)
+          width: parent.width; height: 1
+          color: Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.12)
+        }
         PlainText {
           id: dayTitle
           anchors.left: parent.left
           anchors.bottom: parent.bottom
-          anchors.bottomMargin: Style.space(4)
-          text: view.dayLabel(dayColumn.modelData, dayColumn.index)
-          font.pixelSize: Style.font.bodySmall
+          anchors.bottomMargin: Style.space(2)
+          text: (view.t("tomorrow") + " · " + (view.widget ? view.widget.longDate(dayColumn.modelData) : "")).toUpperCase()
+          color: view.dim
+          font.pixelSize: Style.font.caption
           font.bold: true
+          font.letterSpacing: 1.2
+          elide: Text.ElideRight
+          width: Math.min(implicitWidth, parent.width - daySum.implicitWidth - Style.space(12))
         }
         PlainText {
+          id: daySum
           anchors.right: parent.right
           anchors.bottom: parent.bottom
-          anchors.bottomMargin: Style.space(4)
+          anchors.bottomMargin: Style.space(2)
           text: view.daySummary(dayColumn.modelData)
           color: view.dim
           font.pixelSize: Style.font.caption
-        }
-        Rectangle {
-          anchors.bottom: parent.bottom
-          width: parent.width; height: 1
-          color: Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.12)
         }
       }
 
@@ -190,7 +217,7 @@ Column {
         anchors.verticalCenter: parent.verticalCenter
         width: Style.space(92)
         text: rowItem.ev ? (rowItem.ev.allDay ? view.t("allDay")
-          : (rowItem.row.startsBeforeDay ? "··· " : Model.hm(rowItem.ev.start) + " ") + "– " + (rowItem.row.endsAfterDay ? "···" : Model.hm(rowItem.ev.end))) : ""
+          : (rowItem.row.startsBeforeDay ? "··· " : view.widget.time(rowItem.ev.start) + " ") + "– " + (rowItem.row.endsAfterDay ? "···" : view.widget.time(rowItem.ev.end))) : ""
         color: view.dim
         font.pixelSize: Style.font.bodySmall
       }
@@ -237,8 +264,8 @@ Column {
             if (rowItem.ev.location) parts.push(rowItem.ev.location)
             else if (rowItem.ev.joinLabel) parts.push(rowItem.ev.joinLabel)
             if (!rowItem.row.past && !rowItem.row.current && !rowItem.ev.allDay && rowItem.ev.start - view.nowMs < 3 * Model.HOUR && rowItem.ev.start > view.nowMs)
-              parts.push(view.strings.t("bar.in").arg(Model.duration((rowItem.ev.start - view.nowMs) / Model.MINUTE)))
-            if (rowItem.row.current) parts.push(view.strings.t("bar.left").arg(Model.duration((rowItem.ev.end - view.nowMs) / Model.MINUTE)))
+              parts.push(view.strings.t("bar.in").arg(view.widget.dur((rowItem.ev.start - view.nowMs) / Model.MINUTE)))
+            if (rowItem.row.current) parts.push(view.strings.t("bar.left").arg(view.widget.dur((rowItem.ev.end - view.nowMs) / Model.MINUTE)))
             return parts.join(" · ")
           }
         }
@@ -275,7 +302,7 @@ Column {
         anchors.centerIn: parent
         color: view.dim
         font.pixelSize: Style.font.caption
-        text: parent.row ? view.strings.t("free").arg(Model.hm(parent.row.start) + "–" + Model.hm(parent.row.end)).arg(Model.duration(parent.row.minutes)) : ""
+        text: parent.row ? view.strings.t("free").arg(view.widget.time(parent.row.start) + "–" + view.widget.time(parent.row.end)).arg(view.widget.dur(parent.row.minutes)) : ""
       }
       Rectangle {
         anchors.left: gapText.right; anchors.leftMargin: Style.space(8)
@@ -302,7 +329,7 @@ Column {
         id: nowText
         anchors.left: nowDot.right; anchors.leftMargin: Style.space(6)
         anchors.verticalCenter: parent.verticalCenter
-        text: view.t("now") + " " + Model.hm(view.nowMs)
+        text: view.t("now") + " " + view.widget.time(view.nowMs)
         color: view.accent
         font.pixelSize: Style.font.caption
         font.bold: true
@@ -320,7 +347,11 @@ Column {
   Item { width: 1; height: Style.space(6) }
   Rectangle { width: view.width; height: 1; color: Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.12) }
   Item { width: 1; height: Style.space(4) }
+  Item {
+    width: view.width
+    height: footerButtons.implicitHeight
   Row {
+    id: footerButtons
     spacing: Style.space(6)
     Button {
       iconText: "\u{F0A33}"
@@ -335,5 +366,30 @@ Column {
       bordered: true
       onClicked: { if (view.service) view.service.openInHey(null); view.widget.close() }
     }
+  }
+
+  // Whether HEY is live, quietly, opposite the buttons.
+  Row {
+    anchors.right: parent.right
+    anchors.verticalCenter: parent.verticalCenter
+    spacing: Style.space(5)
+    Rectangle {
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(6); height: width; radius: width / 2
+      visible: !!view.service && view.service.loaded && view.service.lastError === ""
+      color: view.service && view.service.connected ? view.accent : view.dim
+    }
+    PlainText {
+      anchors.verticalCenter: parent.verticalCenter
+      font.pixelSize: Style.font.caption
+      color: view.service && view.service.lastError !== "" ? Commons.Color.urgent : view.dim
+      text: !view.service ? ""
+        : view.service.lastError !== "" ? view.service.lastError
+        : view.service.connected ? view.t("status.live")
+        : view.t("status.fromHey")
+      elide: Text.ElideRight
+      width: Math.min(implicitWidth, view.width - footerButtons.width - Style.space(24))
+    }
+  }
   }
 }

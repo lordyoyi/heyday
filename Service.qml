@@ -238,6 +238,27 @@ Item {
     onLoaded: root.palette = Model.parseColors(text())
   }
 
+  // ---- 12 or 24 hours: follow the bar's clock ----
+  // null when the clock says nothing either way; the widget then asks the locale.
+  property var clock24: null
+  FileView {
+    path: Quickshell.env("HOME") + "/.config/omarchy/shell.json"
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: {
+      var found = null
+      try {
+        var layout = JSON.parse(text()).bar.layout
+        for (var section in layout) {
+          var list = layout[section]
+          for (var i = 0; Array.isArray(list) && i < list.length; i++)
+            if (list[i] && list[i].id === "omarchy.clock" && typeof list[i].format === "string") found = Model.uses24h(list[i].format)
+        }
+      } catch (e) {}
+      root.clock24 = found
+    }
+  }
+
   Component.onDestruction: {
     if (watchProcess.running) { _stopping = true; watchProcess.running = false }
   }

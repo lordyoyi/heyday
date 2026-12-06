@@ -11,10 +11,16 @@
   "week": "Semana",
   "openHey": "Abrir HEY",
   "signIn": "Iniciar sesión en HEY…",
-  "count.events": { "one": "%1 reunión", "other": "%1 reuniones" },
+  "count.events": {
+    "one": "%1 reunión",
+    "other": "%1 reuniones"
+  },
   "bar.in": "en %1",
   "bar.left": "quedan %1",
   "bar.nothingSoon": "Nada pronto",
+  "hero.next": "la próxima a las %1",
+  "hero.done": "listo por hoy",
+  "hero.free": "día libre",
   "status.loading": "Cargando…",
   "status.live": "en vivo desde HEY",
   "status.fromHey": "desde HEY",
@@ -25,5 +31,8 @@
   "week.thisWeek": "Esta semana",
   "week.meetingHours": "horario de reuniones %1–%2",
   "week.free": "libre",
-  "week.pick": "Haz clic en una cita para ver el detalle."
+  "week.pick": "Haz clic en una cita para ver el detalle.",
+  "duration.min": "%1 min",
+  "duration.h": "%1 h",
+  "duration.hm": "%1 h %2 min"
 }

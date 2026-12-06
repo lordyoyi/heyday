@@ -36,8 +36,13 @@ In the widget's entry in `~/.config/omarchy/shell.json`:
 | `soonMinutes` | `15` | when it starts counting down |
 | `emoji` | `"auto"` | `"hide"` drops emoji from titles in the bar |
 | `openWith` | `"app"` | `"browser"` opens events in the browser instead of the HEY web app |
+| `timeFormat` | `"auto"` | `"24h"` or `"12h"`; auto follows the bar clock's format, then the language |
 | `maxTitleWidth` | `220` | title width in the bar |
 | `calendars` | `{}` | per calendar: `{"Gmail": {"color": "green"}, "FEN": {"hidden": true}}` |
+
+## Languages
+
+Follows the language picked in Omarchy (Setup › Region › Language), live, dates and times included. Ships English, Spanish, Portuguese (Portugal and Brazil), French, German, Italian, Dutch, Japanese and Simplified Chinese; other languages fall back to English text with their own date formats. Catalogs are in `i18n/`.
 
 ## Tests
 

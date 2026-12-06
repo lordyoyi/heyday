@@ -11,10 +11,16 @@
   "week": "Week",
   "openHey": "Open HEY",
   "signIn": "Sign in to HEY…",
-  "count.events": { "one": "%1 meeting", "other": "%1 meetings" },
+  "count.events": {
+    "one": "%1 meeting",
+    "other": "%1 meetings"
+  },
   "bar.in": "in %1",
   "bar.left": "%1 left",
   "bar.nothingSoon": "Nothing coming up soon",
+  "hero.next": "next at %1",
+  "hero.done": "done for today",
+  "hero.free": "free day",
   "status.loading": "Loading…",
   "status.live": "live from HEY",
   "status.fromHey": "from HEY",
@@ -25,5 +31,8 @@
   "week.thisWeek": "This week",
   "week.meetingHours": "meeting hours %1–%2",
   "week.free": "free",
-  "week.pick": "Click an event to see its details."
+  "week.pick": "Click an event to see its details.",
+  "duration.min": "%1 min",
+  "duration.h": "%1 h",
+  "duration.hm": "%1 h %2 min"
 }

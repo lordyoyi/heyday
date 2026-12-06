@@ -181,3 +181,26 @@ test("duration reads naturally", () => {
   assert.equal(M.duration(60), "1 h")
   assert.equal(M.duration(80), "1 h 20 min")
 })
+
+test("duration follows the language's patterns", () => {
+  const ja = { min: "%1分", h: "%1時間", hm: "%1時間%2分" }
+  assert.equal(M.duration(80, ja), "1時間20分")
+  assert.equal(M.duration(5, ja), "5分")
+})
+
+test("date formats lose the year and keep the language's order", () => {
+  assert.equal(M.withoutYear("dddd, MMMM d, yyyy"), "dddd, MMMM d")
+  assert.equal(M.withoutYear("dddd, d 'de' MMMM 'de' yyyy"), "dddd, d 'de' MMMM")
+  assert.equal(M.withoutYear("dddd, d. MMMM yyyy"), "dddd, d. MMMM")
+  assert.equal(M.withoutYear("yyyy年M月d日dddd"), "M月d日dddd")
+  assert.equal(M.withoutYear("yyyy년 M월 d일 dddd"), "M월 d일 dddd")
+  assert.equal(M.monthDayFormat("dddd, MMMM d, yyyy"), "MMM d")
+  assert.equal(M.monthDayFormat("dddd d MMMM yyyy"), "d MMM")
+  assert.equal(M.monthDayFormat("dddd, d 'de' MMMM 'de' yyyy"), "d 'de' MMM")
+})
+
+test("uses24h reads clock formats", () => {
+  assert.equal(M.uses24h("ddd d MMM HH:mm"), true)
+  assert.equal(M.uses24h("h:mm AP"), false)
+  assert.equal(M.uses24h("dddd"), null)
+})
