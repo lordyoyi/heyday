@@ -1,0 +1,585 @@
+// Pure logic for the HEY Calendar widget: parsing `hey event week --json`,
+// choosing what the bar shows, building the agenda and laying out the week.
+// No QML in here, so node can test it (tests/model.test.js).
+
+var MINUTE = 60 * 1000
+var HOUR = 60 * MINUTE
+var DAY = 24 * HOUR
+
+var maxEventsPerWeek = 400
+var maxTitleLength = 300
+var maxTextLength = 300
+var maxOutputLength = 4 * 1024 * 1024
+
+// ---------- small helpers ----------
+
+function str(value, limit) {
+  if (value === undefined || value === null) return ""
+  var s = String(value)
+  var max = limit || maxTextLength
+  return s.length > max ? s.substring(0, max) : s
+}
+
+function cleanText(value, limit) {
+  return str(value, limit).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim()
+}
+
+function pad2(n) { return (n < 10 ? "0" : "") + n }
+
+function isHttpsUrl(value) {
+  var s = str(value, 2000).trim()
+  return /^https:\/\/[^\s<>"']+$/.test(s) ? s : ""
+}
+
+// Local-midnight of the day `ms` falls in.
+function dayStart(ms) {
+  var d = new Date(ms)
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+function addDays(ms, n) {
+  var d = new Date(ms)
+  d.setDate(d.getDate() + n)
+  return d.getTime()
+}
+
+// Monday 00:00 of the week `ms` falls in (HEY's weeks run Monday to Sunday).
+function weekStart(ms) {
+  var start = dayStart(ms)
+  var dow = new Date(start).getDay() // 0 = Sunday
+  return addDays(start, dow === 0 ? -6 : 1 - dow)
+}
+
+function dateKey(ms) {
+  var d = new Date(ms)
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate())
+}
+
+function hm(ms) {
+  var d = new Date(ms)
+  return pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+}
+
+// "HH:MM" -> minutes after midnight, or fallback.
+function parseClock(value, fallback) {
+  var m = /^(\d{1,2}):(\d{2})$/.exec(String(value || "").trim())
+  if (!m) return fallback
+  var h = Number(m[1]), min = Number(m[2])
+  if (h > 24 || min > 59) return fallback
+  return Math.min(24 * 60, h * 60 + min)
+}
+
+// Meeting-hours settings, validated: { start, end } in minutes, days as
+// JS weekday numbers (0 = Sunday).
+function meetingHours(settings) {
+  var s = settings || {}
+  var start = parseClock(s.meetingStart, 10 * 60)
+  var end = parseClock(s.meetingEnd, 18 * 60)
+  if (end <= start) { start = 10 * 60; end = 18 * 60 }
+  var days = [1, 2, 3, 4, 5]
+  if (Array.isArray(s.meetingDays)) {
+    var picked = []
+    for (var i = 0; i < s.meetingDays.length && i < 7; i++) {
+      var n = Number(s.meetingDays[i])
+      if (n >= 0 && n <= 6 && picked.indexOf(n) === -1) picked.push(n)
+    }
+    if (picked.length > 0) days = picked
+  }
+  return { start: start, end: end, days: days }
+}
+
+// ---------- emoji ----------
+
+function isEmojiCodePoint(cp) {
+  return (cp >= 0x1F000 && cp <= 0x1FAFF)   // pictographs, emoticons, transport, flags, skin tones
+    || (cp >= 0x2600 && cp <= 0x27BF)       // misc symbols, dingbats
+    || (cp >= 0x2B00 && cp <= 0x2BFF)       // arrows, stars
+    || (cp >= 0x2300 && cp <= 0x23FF)       // watch, hourglass, keyboard
+    || (cp >= 0x2190 && cp <= 0x21FF)       // arrows
+    || cp === 0x00A9 || cp === 0x00AE || cp === 0x203C || cp === 0x2049 || cp === 0x2122 || cp === 0x2139
+}
+
+function isEmojiJoiner(cp) {
+  return cp === 0x200D || cp === 0xFE0F || cp === 0xFE0E || cp === 0x20E3
+    || (cp >= 0xE0020 && cp <= 0xE007F) // tag sequences
+}
+
+// Splits a leading run of emoji off a title: "🎭 Impro" -> { emoji: "🎭", text: "Impro" }.
+function splitEmoji(title) {
+  var s = String(title || "")
+  var i = 0
+  var sawEmoji = false
+  while (i < s.length) {
+    var cp = s.codePointAt(i)
+    if (isEmojiCodePoint(cp)) sawEmoji = true
+    else if (!(sawEmoji && isEmojiJoiner(cp))) break
+    i += cp > 0xFFFF ? 2 : 1
+  }
+  if (!sawEmoji) return { emoji: "", text: s.trim() }
+  var rest = s.substring(i).trim()
+  // A title that is only emoji keeps them as its text.
+  if (rest === "") return { emoji: "", text: s.trim() }
+  return { emoji: s.substring(0, i).trim(), text: rest }
+}
+
+// ---------- parsing ----------
+
+function heyEventUrl(raw) {
+  var edit = isHttpsUrl(raw.edit_url)
+  var m = /^(https:\/\/app\.hey\.com\/calendar\/events\/\d+)\/edit$/.exec(edit)
+  if (m) return m[1]
+  return "https://app.hey.com/calendar"
+}
+
+function joinUrl(raw) {
+  if (raw.join_link && typeof raw.join_link === "object") {
+    var j = isHttpsUrl(raw.join_link.url)
+    if (j) return j
+  }
+  var u = isHttpsUrl(raw.url)
+  if (u) return u
+  // A bare meeting link pasted as the location.
+  var loc = isHttpsUrl(raw.location)
+  return loc
+}
+
+function joinLabel(url) {
+  if (/meet\.google\.com/.test(url)) return "Meet"
+  if (/teams\.(microsoft|live)\.com/.test(url)) return "Teams"
+  if (/zoom\.us/.test(url)) return "Zoom"
+  if (/riverside\.(com|fm)/.test(url)) return "Riverside"
+  return ""
+}
+
+// Attendance that is not a yes. HEY reports accepted for your own events and
+// for invitations you said yes to; anything else (maybe, pending…) is
+// tentative, and declined events are dropped.
+function attendanceState(raw) {
+  var status = cleanText(raw.attendance_status, 40).toLowerCase()
+  if (status === "declined" || status === "no") return "declined"
+  if (raw.calendar && raw.calendar.kind === "maybe") return "tentative"
+  if (status === "" || status === "accepted" || status === "yes" || status === "organizer") return "confirmed"
+  return "tentative"
+}
+
+function normalizeEvent(raw) {
+  if (!raw || typeof raw !== "object") return null
+  var start = Date.parse(raw.starts_at)
+  var end = Date.parse(raw.ends_at)
+  if (!isFinite(start)) return null
+  if (!isFinite(end) || end < start) end = start
+  var attendance = attendanceState(raw)
+  if (attendance === "declined") return null
+
+  var title = cleanText(raw.title || raw.summary, maxTitleLength)
+  var parts = splitEmoji(title)
+  var calendar = raw.calendar && typeof raw.calendar === "object" ? raw.calendar : {}
+  var allDay = end === start && /T00:00:00(\.0+)?Z$/.test(String(raw.starts_at))
+  var join = joinUrl(raw)
+  var location = cleanText(raw.location, 200)
+  if (isHttpsUrl(location)) location = ""
+
+  var startMs = start, endMs = end
+  if (allDay) {
+    // HEY writes all-day events as a zero-length instant at UTC midnight of
+    // their date: re-anchor them on that date in local time.
+    var d = new Date(start)
+    startMs = new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime()
+    endMs = addDays(startMs, 1)
+  }
+
+  return {
+    id: cleanText(raw.occurrence_id || raw.id, 80) + "@" + start,
+    title: title || "—",
+    emoji: parts.emoji,
+    text: parts.text || title || "—",
+    start: startMs,
+    end: endMs,
+    allDay: allDay,
+    tentative: attendance === "tentative",
+    calendarId: cleanText(calendar.id, 40),
+    calendarName: cleanText(calendar.name, 80),
+    calendarColor: cleanText(calendar.color, 30).toLowerCase(),
+    location: location,
+    joinUrl: join,
+    joinLabel: joinLabel(join),
+    heyUrl: heyEventUrl(raw)
+  }
+}
+
+// One event can come once per calendar that holds it (an invitation you
+// were sent twice, say): keep the first of each title + time.
+function dedupe(events) {
+  var seen = {}
+  var out = []
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    var key = e.title + "|" + e.start + "|" + e.end
+    if (seen[key]) continue
+    seen[key] = true
+    out.push(e)
+  }
+  return out
+}
+
+function sortEvents(events) {
+  return events.slice().sort(function(a, b) {
+    if (a.allDay !== b.allDay) return a.allDay ? -1 : 1
+    if (a.start !== b.start) return a.start - b.start
+    return (b.end - b.start) - (a.end - a.start)
+  })
+}
+
+// Parses `hey event week --json`. Returns { ok, events, error }.
+function parseWeek(text) {
+  var source = String(text || "")
+  if (source.length > maxOutputLength) return { ok: false, events: [], error: "HEY answered with too much data" }
+  var value
+  try { value = JSON.parse(source) } catch (e) { return { ok: false, events: [], error: "HEY answered with something that is not JSON" } }
+  if (!value || value.ok === false) {
+    var message = value && value.error ? cleanText(value.error.message || value.error, 200) : "HEY could not read the calendar"
+    return { ok: false, events: [], error: message }
+  }
+  var data = Array.isArray(value.data) ? value.data : []
+  var events = []
+  for (var i = 0; i < data.length && events.length < maxEventsPerWeek; i++) {
+    var e = normalizeEvent(data[i])
+    if (e) events.push(e)
+  }
+  return { ok: true, events: sortEvents(dedupe(events)), error: "" }
+}
+
+// Error text from a failed CLI run: the JSON envelope's message when there is one.
+function failureText(stdout, stderr) {
+  var sources = [stdout, stderr]
+  for (var i = 0; i < sources.length; i++) {
+    try {
+      var v = JSON.parse(String(sources[i] || ""))
+      if (v && v.error) return cleanText(v.error.message || v.error, 200)
+    } catch (e) {}
+  }
+  var raw = cleanText(stderr || stdout, 200)
+  return raw || "HEY could not read the calendar"
+}
+
+function isAuthFailure(stdout, stderr) {
+  var text = (String(stdout || "") + " " + String(stderr || "")).toLowerCase()
+  return text.indexOf("not logged in") !== -1 || text.indexOf("unauthorized") !== -1
+    || text.indexOf("\"auth") !== -1 || text.indexOf("hey auth login") !== -1
+}
+
+// ---------- the bar ----------
+
+// What the widget shows now:
+//   idle  – nothing within the lookahead
+//   next  – the next event, within the lookahead
+//   soon  – one starts within `soon` minutes
+//   join  – one with a meeting link starts now (from 2 min before to 10 min after)
+//   now   – one is happening
+// Confirmed events win over tentative ones; all-day events never take the bar.
+function barState(events, nowMs, options) {
+  var opts = options || {}
+  var lookahead = (opts.lookaheadMinutes > 0 ? opts.lookaheadMinutes : 180) * MINUTE
+  var soon = (opts.soonMinutes > 0 ? opts.soonMinutes : 15) * MINUTE
+  var timed = []
+  for (var i = 0; i < events.length; i++) if (!events[i].allDay) timed.push(events[i])
+
+  function pick(list) {
+    var join = null, upcoming = null, current = null
+    for (var j = 0; j < list.length; j++) {
+      var e = list[j]
+      if (e.joinUrl && nowMs >= e.start - 2 * MINUTE && nowMs <= e.start + 10 * MINUTE && nowMs < e.end) {
+        if (!join) join = e
+      }
+      if (e.start > nowMs && (!upcoming || e.start < upcoming.start)) upcoming = e
+      if (e.start <= nowMs && nowMs < e.end && (!current || e.start > current.start)) current = e
+    }
+    if (join) return { kind: "join", event: join }
+    if (upcoming && upcoming.start - nowMs <= soon) return { kind: "soon", event: upcoming }
+    if (current) return { kind: "now", event: current }
+    if (upcoming && upcoming.start - nowMs <= lookahead) return { kind: "next", event: upcoming }
+    return null
+  }
+
+  var confirmed = [], tentative = []
+  for (var k = 0; k < timed.length; k++) (timed[k].tentative ? tentative : confirmed).push(timed[k])
+  var state = pick(confirmed) || pick(tentative) || { kind: "idle", event: null }
+  var e = state.event
+  state.minutesToStart = e ? Math.max(0, Math.ceil((e.start - nowMs) / MINUTE)) : 0
+  state.minutesLeft = e ? Math.max(0, Math.ceil((e.end - nowMs) / MINUTE)) : 0
+  state.progress = e && e.end > e.start ? Math.min(1, Math.max(0, (nowMs - e.start) / (e.end - e.start))) : 0
+  return state
+}
+
+// "1 h 20 min", "45 min", "3 h"
+function duration(minutes) {
+  var m = Math.max(0, Math.round(minutes))
+  if (m < 60) return m + " min"
+  var h = Math.floor(m / 60), r = m % 60
+  return r === 0 ? h + " h" : h + " h " + r + " min"
+}
+
+// ---------- the agenda ----------
+
+function eventsOnDay(events, dayMs) {
+  var start = dayStart(dayMs), end = addDays(start, 1)
+  var out = []
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    if (e.allDay ? e.start === start : (e.start < end && e.end > start && !(e.end === start))) out.push(e)
+  }
+  return sortEvents(out)
+}
+
+function isMeetingDay(dayMs, hours) {
+  return hours.days.indexOf(new Date(dayMs).getDay()) !== -1
+}
+
+// Free stretches of at least `minMinutes` inside the day's meeting hours.
+function freeSlots(events, dayMs, hours, minMinutes) {
+  if (!isMeetingDay(dayMs, hours)) return []
+  var day = dayStart(dayMs)
+  var from = day + hours.start * MINUTE
+  var to = day + hours.end * MINUTE
+  var busy = []
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    if (e.allDay || e.tentative) continue
+    var s = Math.max(e.start, from), t = Math.min(e.end, to)
+    if (t > s) busy.push([s, t])
+  }
+  busy.sort(function(a, b) { return a[0] - b[0] })
+  var slots = []
+  var cursor = from
+  var min = (minMinutes || 30) * MINUTE
+  for (var j = 0; j < busy.length; j++) {
+    if (busy[j][0] - cursor >= min) slots.push({ start: cursor, end: busy[j][0] })
+    cursor = Math.max(cursor, busy[j][1])
+  }
+  if (to - cursor >= min) slots.push({ start: cursor, end: to })
+  return slots
+}
+
+function freeMinutes(events, dayMs, hours) {
+  var slots = freeSlots(events, dayMs, hours, 1)
+  var total = 0
+  for (var i = 0; i < slots.length; i++) total += slots[i].end - slots[i].start
+  return Math.round(total / MINUTE)
+}
+
+// Busy minutes inside meeting hours (confirmed, timed events).
+function busyMinutes(events, dayMs, hours) {
+  if (!isMeetingDay(dayMs, hours)) return 0
+  return (hours.end - hours.start) - freeMinutes(events, dayMs, hours)
+}
+
+// Rows for one day of the agenda: events, free gaps inside meeting hours
+// and, on today, the "now" line. Each row: { kind: "event"|"gap"|"now", ... }.
+function agendaRows(events, dayMs, nowMs, hours) {
+  var dayEvents = eventsOnDay(events, dayMs)
+  var items = []
+  for (var i = 0; i < dayEvents.length; i++) {
+    var e = dayEvents[i]
+    items.push({ kind: "event", at: e.allDay ? dayStart(dayMs) - 1 : e.start, event: e,
+                 past: !e.allDay && e.end <= nowMs, current: !e.allDay && e.start <= nowMs && nowMs < e.end,
+                 startsBeforeDay: !e.allDay && e.start < dayStart(dayMs), endsAfterDay: !e.allDay && e.end > addDays(dayStart(dayMs), 1) })
+  }
+  var slots = freeSlots(dayEvents, dayMs, hours, 30)
+  for (var j = 0; j < slots.length; j++) {
+    if (slots[j].end <= nowMs) continue
+    var s = Math.max(slots[j].start, nowMs)
+    if (slots[j].end - s < 30 * MINUTE) continue
+    items.push({ kind: "gap", at: s, start: s, end: slots[j].end, minutes: Math.round((slots[j].end - s) / MINUTE) })
+  }
+  var today = dayStart(nowMs) === dayStart(dayMs)
+  if (today) items.push({ kind: "now", at: nowMs })
+  items.sort(function(a, b) {
+    if (a.at !== b.at) return a.at - b.at
+    var order = { event: 0, now: 1, gap: 2 }
+    return order[a.kind] - order[b.kind]
+  })
+  // A "now" line with nothing after it adds nothing.
+  if (today && items.length > 0 && items[items.length - 1].kind === "now") items.pop()
+  return items
+}
+
+// ---------- the week ----------
+
+// Lays out one day's timed events into side-by-side lanes where they
+// overlap. Returns [{ event, lane, lanes, top, bottom }] with top/bottom as
+// minutes after the visible start, clipped to [firstHour, lastHour].
+function layoutDay(events, dayMs, firstHour, lastHour) {
+  var day = dayStart(dayMs)
+  var viewStart = day + firstHour * HOUR
+  var viewEnd = day + lastHour * HOUR
+  var list = []
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    if (e.allDay) continue
+    var s = Math.max(e.start, viewStart), t = Math.min(e.end, viewEnd)
+    if (t <= s && !(e.start === e.end && e.start >= viewStart && e.start < viewEnd)) continue
+    list.push({ event: e, s: s, t: Math.max(t, s + 15 * MINUTE) })
+  }
+  list.sort(function(a, b) { return a.s - b.s || (b.t - b.s) - (a.t - a.s) })
+
+  var out = []
+  var cluster = [], clusterEnd = -1, laneEnds = []
+  function flush() {
+    var lanes = laneEnds.length
+    for (var c = 0; c < cluster.length; c++) cluster[c].lanes = lanes
+    out = out.concat(cluster)
+    cluster = []; laneEnds = []; clusterEnd = -1
+  }
+  for (var k = 0; k < list.length; k++) {
+    var item = list[k]
+    if (cluster.length > 0 && item.s >= clusterEnd) flush()
+    var lane = -1
+    for (var l = 0; l < laneEnds.length; l++) if (laneEnds[l] <= item.s) { lane = l; break }
+    if (lane === -1) { lane = laneEnds.length; laneEnds.push(item.t) } else laneEnds[lane] = item.t
+    clusterEnd = Math.max(clusterEnd, item.t)
+    cluster.push({ event: item.event, lane: lane, lanes: 1,
+                   top: (item.s - viewStart) / MINUTE, bottom: (item.t - viewStart) / MINUTE })
+  }
+  flush()
+  return out
+}
+
+// All-day events and anything long or crossing midnight (flights, retreats)
+// go in a strip above the week grid. Returns [{ event, fromDay, toDay }]
+// with day indexes 0..6 inside the week.
+function spanningItems(events, weekMs) {
+  var start = weekStart(weekMs)
+  var out = []
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    var crosses = !e.allDay && dayStart(e.start) !== dayStart(e.end - 1)
+    if (!e.allDay && !crosses) continue
+    var from = Math.round((dayStart(e.start) - start) / DAY)
+    var to = Math.round((dayStart(Math.max(e.start, e.end - 1)) - start) / DAY)
+    if (to < 0 || from > 6) continue
+    out.push({ event: e, fromDay: Math.max(0, from), toDay: Math.min(6, to) })
+  }
+  // Rows: greedy packing so overlapping spans stack.
+  var rows = []
+  for (var j = 0; j < out.length; j++) {
+    var placed = false
+    for (var r = 0; r < rows.length && !placed; r++) {
+      if (rows[r] < out[j].fromDay) { out[j].row = r; rows[r] = out[j].toDay; placed = true }
+    }
+    if (!placed) { out[j].row = rows.length; rows.push(out[j].toDay) }
+  }
+  return out
+}
+
+// Hours the week grid shows: meeting hours, widened to fit the week's timed
+// events, from 08:00 at the earliest to 24:00 at the latest by default.
+function visibleHours(events, weekMs, hours) {
+  var first = Math.floor(hours.start / 60), last = Math.ceil(hours.end / 60)
+  first = Math.min(first, 8)
+  last = Math.max(last, 20)
+  var start = weekStart(weekMs), end = addDays(start, 7)
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    if (e.allDay || e.end <= start || e.start >= end) continue
+    if (dayStart(e.start) !== dayStart(e.end - 1)) continue
+    var d = new Date(e.start), f = new Date(e.end)
+    first = Math.min(first, d.getHours())
+    last = Math.max(last, f.getHours() + (f.getMinutes() > 0 ? 1 : 0))
+  }
+  return { first: Math.max(0, first), last: Math.min(24, Math.max(last, first + 1)) }
+}
+
+// ---------- colors ----------
+
+// HEY names a calendar's color; the theme decides the shade.
+var heyToTheme = {
+  red: "red", orange: "orange", yellow: "yellow", green: "green",
+  teal: "cyan", cyan: "cyan", blue: "blue", purple: "magenta", violet: "magenta",
+  pink: "bright_magenta", brown: "brown", gray: "muted", grey: "muted", black: "muted"
+}
+
+function themeSlot(heyColor) {
+  return heyToTheme[String(heyColor || "").toLowerCase()] || "accent"
+}
+
+// Reads the named colors of the theme's colors.toml.
+function parseColors(text) {
+  var named = {}
+  var lines = String(text || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    var m = lines[i].match(/^\s*([A-Za-z0-9_-]+)\s*=\s*["']?(#[0-9A-Fa-f]{6})["']?\s*(?:#.*)?$/)
+    if (m) named[m[1]] = m[2]
+  }
+  return named
+}
+
+// The color for a calendar: an override from settings.calendars[name].color
+// (a theme slot like "green" or a hex), else HEY's color mapped to the theme.
+function calendarColor(event, palette, overrides, fallback) {
+  var p = palette || {}
+  var o = overrides && event && overrides[event.calendarName] ? overrides[event.calendarName] : null
+  if (o && typeof o.color === "string") {
+    if (/^#[0-9A-Fa-f]{6}$/.test(o.color)) return o.color
+    if (p[o.color]) return p[o.color]
+  }
+  var slot = themeSlot(event ? event.calendarColor : "")
+  return p[slot] || p.accent || fallback || "#888888"
+}
+
+function hiddenCalendar(event, overrides) {
+  return !!(overrides && event && overrides[event.calendarName] && overrides[event.calendarName].hidden === true)
+}
+
+function visibleEvents(events, overrides) {
+  if (!overrides) return events
+  var out = []
+  for (var i = 0; i < events.length; i++) if (!hiddenCalendar(events[i], overrides)) out.push(events[i])
+  return out
+}
+
+// ---------- commands ----------
+
+function validDate(key) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(key || ""))
+}
+
+function weekCommand(key) {
+  var args = ["setpriv", "--pdeathsig", "TERM", "timeout", "40", "hey", "event", "week"]
+  if (validDate(key)) args.push(key)
+  args.push("--json")
+  return args
+}
+
+function watchCommand() {
+  return ["setpriv", "--pdeathsig", "TERM", "hey", "watch", "--events",
+    "recording_added,recording_updated,recording_deleted,calendar_added,calendar_updated,calendar_deleted,calendar_resync"]
+}
+
+// One line of `hey watch` output: "ready", "disconnected" or a change.
+function watchLine(line) {
+  var text = String(line || "").trim()
+  if (text === "" || text.length > 65536) return null
+  try {
+    var v = JSON.parse(text)
+    if (v && typeof v.change === "string") return { change: v.change }
+    if (v && typeof v.event === "string") return { change: v.event }
+    if (v && typeof v.type === "string") return { change: v.type }
+  } catch (e) {}
+  if (/^(ready|disconnected|resync)\b/.test(text)) return { change: text.split(/\s/)[0] }
+  return { change: "change" }
+}
+
+if (typeof module !== "undefined") {
+  module.exports = {
+    MINUTE: MINUTE, HOUR: HOUR, DAY: DAY,
+    cleanText: cleanText, isHttpsUrl: isHttpsUrl, dayStart: dayStart, addDays: addDays, weekStart: weekStart,
+    dateKey: dateKey, hm: hm, parseClock: parseClock, meetingHours: meetingHours, splitEmoji: splitEmoji,
+    normalizeEvent: normalizeEvent, parseWeek: parseWeek, failureText: failureText, isAuthFailure: isAuthFailure,
+    barState: barState, duration: duration, eventsOnDay: eventsOnDay, freeSlots: freeSlots,
+    freeMinutes: freeMinutes, busyMinutes: busyMinutes, agendaRows: agendaRows, layoutDay: layoutDay,
+    spanningItems: spanningItems, visibleHours: visibleHours, themeSlot: themeSlot, parseColors: parseColors,
+    calendarColor: calendarColor, visibleEvents: visibleEvents, weekCommand: weekCommand,
+    watchCommand: watchCommand, watchLine: watchLine, joinLabel: joinLabel, isMeetingDay: isMeetingDay
+  }
+}

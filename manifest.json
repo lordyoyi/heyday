@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "rodrigo.hey-calendar",
+  "name": "HEY Calendar",
+  "version": "0.1.0",
+  "author": "rodrigo",
+  "license": "MIT",
+  "description": "Your next HEY Calendar appointment in the bar, today's agenda and the week at a glance, through the HEY CLI.",
+  "kinds": ["service", "bar-widget"],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "HEY Calendar",
+    "description": "Next appointment, agenda and week view from HEY Calendar.",
+    "category": "Time",
+    "aliases": ["calendar", "agenda", "hey"],
+    "allowMultiple": false,
+    "defaultSection": "centerEnd",
+    "defaults": {
+      "meetingStart": "10:00",
+      "meetingEnd": "18:00",
+      "lookaheadMinutes": 180,
+      "soonMinutes": 15,
+      "emoji": "auto",
+      "openWith": "app"
+    },
+    "schema": [
+      { "key": "meetingStart", "type": "string", "label": "Meeting hours start (HH:MM)", "defaultValue": "10:00" },
+      { "key": "meetingEnd", "type": "string", "label": "Meeting hours end (HH:MM)", "defaultValue": "18:00" },
+      { "key": "lookaheadMinutes", "type": "number", "label": "Show the next appointment this many minutes ahead", "defaultValue": 180 },
+      { "key": "soonMinutes", "type": "number", "label": "Highlight it this many minutes before", "defaultValue": 15 },
+      { "key": "emoji", "type": "enum", "label": "Emoji from titles", "options": ["auto", "hide"], "defaultValue": "auto" },
+      { "key": "openWith", "type": "enum", "label": "Open events in", "options": ["app", "browser"], "defaultValue": "app" }
+    ]
+  }
+}

@@ -1,0 +1,183 @@
+// Run: TZ=America/Santiago node --test tests/
+const test = require("node:test")
+const assert = require("node:assert/strict")
+const M = require("../Model.js")
+
+const MIN = 60 * 1000
+function local(y, mo, d, h, mi) { return new Date(y, mo - 1, d, h || 0, mi || 0).getTime() }
+function iso(ms) { return new Date(ms).toISOString() }
+function raw(title, start, end, extra) {
+  return Object.assign({
+    id: Math.floor(Math.random() * 1e9), title, starts_at: iso(start), ends_at: iso(end),
+    attendance_status: "accepted", calendar: { id: 1, name: "Rojo", color: "red", kind: "normal" },
+    edit_url: "https://app.hey.com/calendar/events/42/edit"
+  }, extra || {})
+}
+function week(list) { return JSON.stringify({ ok: true, data: list }) }
+
+test("splitEmoji separates a leading emoji run", () => {
+  assert.deepEqual(M.splitEmoji("🎭 Impro"), { emoji: "🎭", text: "Impro" })
+  assert.deepEqual(M.splitEmoji("🔪🦪Macha y el Bloque"), { emoji: "🔪🦪", text: "Macha y el Bloque" })
+  assert.deepEqual(M.splitEmoji("🎟️ Avant Premiere"), { emoji: "🎟️", text: "Avant Premiere" })
+  assert.deepEqual(M.splitEmoji("Asado fin de año 🥳"), { emoji: "", text: "Asado fin de año 🥳" })
+  assert.deepEqual(M.splitEmoji("🥳"), { emoji: "", text: "🥳" })
+  assert.deepEqual(M.splitEmoji("Clase 2"), { emoji: "", text: "Clase 2" })
+})
+
+test("parseWeek normalizes, dedupes and drops declined", () => {
+  const s = local(2026, 12, 7, 10), e = local(2026, 12, 7, 11)
+  const r = M.parseWeek(week([
+    raw("Masterclass", s, e),
+    raw("Masterclass", s, e, { calendar: { id: 2, name: "Gmail", color: "teal" } }),
+    raw("No voy", s, e, { attendance_status: "declined" }),
+    raw("Quizás", s, e, { attendance_status: "maybe" }),
+    raw("Llamada", s, e, { join_link: { title: "Join", url: "https://meet.google.com/abc" } }),
+    raw("Loc link", s, e, { location: "https://teams.microsoft.com/x" }),
+    raw("Bad link", s, e, { url: "javascript:alert(1)" })
+  ]))
+  assert.equal(r.ok, true)
+  const titles = r.events.map(x => x.title)
+  assert.equal(titles.filter(t => t === "Masterclass").length, 1)
+  assert.ok(!titles.includes("No voy"))
+  assert.equal(r.events.find(x => x.title === "Quizás").tentative, true)
+  const call = r.events.find(x => x.title === "Llamada")
+  assert.equal(call.joinUrl, "https://meet.google.com/abc")
+  assert.equal(call.joinLabel, "Meet")
+  assert.equal(call.heyUrl, "https://app.hey.com/calendar/events/42")
+  assert.equal(r.events.find(x => x.title === "Loc link").joinLabel, "Teams")
+  assert.equal(r.events.find(x => x.title === "Bad link").joinUrl, "")
+})
+
+test("all-day events land on their date", () => {
+  const r = M.parseWeek(week([{ title: "Cumpleaños", starts_at: "2026-12-16T00:00:00Z", ends_at: "2026-12-16T00:00:00Z", calendar: { name: "Rojo", color: "red" } }]))
+  const ev = r.events[0]
+  assert.equal(ev.allDay, true)
+  assert.equal(ev.start, local(2026, 12, 16))
+  assert.equal(M.eventsOnDay(r.events, local(2026, 12, 16, 12)).length, 1)
+  assert.equal(M.eventsOnDay(r.events, local(2026, 12, 15, 12)).length, 0)
+})
+
+test("parseWeek reports bad input", () => {
+  assert.equal(M.parseWeek("nope").ok, false)
+  assert.equal(M.parseWeek(JSON.stringify({ ok: false, error: { message: "boom" } })).error, "boom")
+})
+
+test("titles are plain, bounded text", () => {
+  const r = M.parseWeek(week([raw("<img src=x>\nhola", local(2026, 12, 7, 10), local(2026, 12, 7, 11))]))
+  assert.equal(r.events[0].title, "<img src=x> hola")
+})
+
+test("barState walks idle → next → soon → join → now", () => {
+  const ev = M.parseWeek(week([
+    raw("Clase", local(2026, 12, 4, 10), local(2026, 12, 4, 12), { join_link: { url: "https://teams.microsoft.com/l" } }),
+    raw("Edu", local(2026, 12, 4, 17), local(2026, 12, 4, 18))
+  ])).events
+  const opts = { lookaheadMinutes: 180, soonMinutes: 15 }
+  assert.equal(M.barState(ev, local(2026, 12, 4, 6), opts).kind, "idle")
+  const next = M.barState(ev, local(2026, 12, 4, 8, 15), opts)
+  assert.equal(next.kind, "next"); assert.equal(next.event.title, "Clase")
+  const soon = M.barState(ev, local(2026, 12, 4, 16, 52), opts)
+  assert.equal(soon.kind, "soon"); assert.equal(soon.minutesToStart, 8)
+  assert.equal(M.barState(ev, local(2026, 12, 4, 9, 59), opts).kind, "join")
+  const now = M.barState(ev, local(2026, 12, 4, 11, 20), opts)
+  assert.equal(now.kind, "now"); assert.equal(now.minutesLeft, 40)
+  assert.ok(Math.abs(now.progress - 2 / 3) < 0.01)
+})
+
+test("barState prefers confirmed events over tentative ones", () => {
+  const ev = M.parseWeek(week([
+    raw("Quizás", local(2026, 12, 4, 9), local(2026, 12, 4, 10), { attendance_status: "maybe" }),
+    raw("Sí", local(2026, 12, 4, 10), local(2026, 12, 4, 11))
+  ])).events
+  assert.equal(M.barState(ev, local(2026, 12, 4, 8), {}).event.title, "Sí")
+})
+
+test("free slots inside meeting hours", () => {
+  const hours = M.meetingHours({})
+  const ev = M.parseWeek(week([
+    raw("Clase", local(2026, 12, 4, 10), local(2026, 12, 4, 12)),
+    raw("Edu", local(2026, 12, 4, 17), local(2026, 12, 4, 18)),
+    raw("Impro", local(2026, 12, 4, 20, 30), local(2026, 12, 4, 22, 30))
+  ])).events
+  const slots = M.freeSlots(ev, local(2026, 12, 4), hours, 30)
+  assert.equal(slots.length, 1)
+  assert.equal(M.hm(slots[0].start), "12:00"); assert.equal(M.hm(slots[0].end), "17:00")
+  assert.equal(M.freeMinutes(ev, local(2026, 12, 4), hours), 300)
+  assert.equal(M.busyMinutes(ev, local(2026, 12, 4), hours), 180)
+  assert.equal(M.freeSlots(ev, local(2026, 12, 5), hours, 30).length, 0) // Saturday
+})
+
+test("meetingHours validates settings", () => {
+  assert.deepEqual(M.meetingHours({ meetingStart: "09:30", meetingEnd: "17:00", meetingDays: [1, 3, 9] }),
+    { start: 570, end: 1020, days: [1, 3] })
+  assert.deepEqual(M.meetingHours({ meetingStart: "19:00", meetingEnd: "08:00" }).start, 600)
+})
+
+test("agendaRows interleaves events, gaps and now", () => {
+  const hours = M.meetingHours({})
+  const ev = M.parseWeek(week([
+    raw("Clase", local(2026, 12, 4, 10), local(2026, 12, 4, 12)),
+    raw("Edu", local(2026, 12, 4, 17), local(2026, 12, 4, 18))
+  ])).events
+  const rows = M.agendaRows(ev, local(2026, 12, 4), local(2026, 12, 4, 13), hours)
+  assert.deepEqual(rows.map(r => r.kind), ["event", "now", "gap", "event"])
+  assert.equal(rows[0].past, true)
+  assert.equal(rows[2].minutes, 240)
+  const late = M.agendaRows(ev, local(2026, 12, 4), local(2026, 12, 4, 23), hours)
+  assert.deepEqual(late.map(r => r.kind), ["event", "event"])
+})
+
+test("layoutDay puts overlapping events side by side", () => {
+  const ev = M.parseWeek(week([
+    raw("A", local(2026, 12, 14, 16), local(2026, 12, 14, 17)),
+    raw("B", local(2026, 12, 14, 16, 30), local(2026, 12, 14, 17, 30)),
+    raw("C", local(2026, 12, 14, 19), local(2026, 12, 14, 20))
+  ])).events
+  const out = M.layoutDay(ev, local(2026, 12, 14), 8, 24)
+  const a = out.find(o => o.event.title === "A"), b = out.find(o => o.event.title === "B"), c = out.find(o => o.event.title === "C")
+  assert.equal(a.lanes, 2); assert.equal(b.lanes, 2); assert.notEqual(a.lane, b.lane)
+  assert.equal(c.lanes, 1)
+  assert.equal(a.top, 8 * 60)
+})
+
+test("spanningItems collects all-day and overnight events", () => {
+  const ev = M.parseWeek(week([
+    raw("Vuelo", local(2026, 12, 3, 23, 45), local(2026, 12, 4, 5, 45)),
+    { title: "Cumple", starts_at: "2026-12-02T00:00:00Z", ends_at: "2026-12-02T00:00:00Z", calendar: { name: "R", color: "red" } },
+    raw("Normal", local(2026, 12, 4, 10), local(2026, 12, 4, 11))
+  ])).events
+  const items = M.spanningItems(ev, local(2026, 12, 4))
+  assert.equal(items.length, 2)
+  const f = items.find(i => i.event.title === "Vuelo")
+  assert.equal(f.fromDay, 3); assert.equal(f.toDay, 4)
+})
+
+test("weekStart is Monday", () => {
+  assert.equal(M.dateKey(M.weekStart(local(2026, 12, 6, 12))), "2026-11-30")
+  assert.equal(M.dateKey(M.weekStart(local(2026, 11, 30, 0))), "2026-11-30")
+})
+
+test("colors map HEY names to theme slots with overrides", () => {
+  const palette = M.parseColors('red = "#c58468"\nblue = "#b3666f"\ncyan="#ffd362"\naccent = "#b3666f"\ngreen = "#efb770"')
+  assert.equal(M.calendarColor({ calendarColor: "teal", calendarName: "Gmail" }, palette, {}), "#ffd362")
+  assert.equal(M.calendarColor({ calendarColor: "teal", calendarName: "Gmail" }, palette, { Gmail: { color: "green" } }), "#efb770")
+  assert.equal(M.calendarColor({ calendarColor: "teal", calendarName: "Gmail" }, palette, { Gmail: { color: "#123456" } }), "#123456")
+  assert.equal(M.visibleEvents([{ calendarName: "FEN" }, { calendarName: "Rojo" }], { FEN: { hidden: true } }).length, 1)
+})
+
+test("commands are argument arrays with validated dates", () => {
+  assert.deepEqual(M.weekCommand("2026-12-07").slice(-4), ["event", "week", "2026-12-07", "--json"])
+  assert.ok(!M.weekCommand("; rm -rf /").includes("; rm -rf /"))
+})
+
+test("watchLine reads JSON and bare lines", () => {
+  assert.equal(M.watchLine('{"change":"ready"}').change, "ready")
+  assert.equal(M.watchLine(""), null)
+  assert.equal(M.watchLine("disconnected").change, "disconnected")
+})
+
+test("duration reads naturally", () => {
+  assert.equal(M.duration(45), "45 min")
+  assert.equal(M.duration(60), "1 h")
+  assert.equal(M.duration(80), "1 h 20 min")
+})

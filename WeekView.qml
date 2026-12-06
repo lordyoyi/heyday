@@ -1,0 +1,389 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import "Model.js" as Model
+
+// The week at a glance: seven columns, meeting hours shaded, a strip for
+// all-day and overnight events, free hours per day, and the details of the
+// event you click.
+Column {
+  id: view
+
+  property var widget: null
+  property var strings: null
+
+  readonly property var service: widget ? widget.service : null
+  readonly property double nowMs: widget ? widget.nowMs : Date.now()
+  readonly property var hours: widget ? widget.hours : Model.meetingHours({})
+  readonly property double weekMs: widget ? widget.viewedWeekStart : Model.weekStart(Date.now())
+  readonly property var weekEvents: {
+    if (!service || !widget) return null
+    var w = service.weeks // re-evaluate when weeks change
+    return service.weekEvents(widget.viewedWeekKey)
+  }
+  readonly property var list: weekEvents || []
+  readonly property var range: Model.visibleHours(list, weekMs, hours)
+  readonly property var spans: Model.spanningItems(list, weekMs)
+  readonly property int spanRows: {
+    var n = 0
+    for (var i = 0; i < spans.length; i++) n = Math.max(n, spans[i].row + 1)
+    return n
+  }
+
+  readonly property color fg: Commons.Color.popups.text
+  readonly property color dim: Qt.darker(fg, 1.45)
+  readonly property color accent: Commons.Color.accent
+  readonly property color line: Qt.rgba(fg.r, fg.g, fg.b, 0.08)
+
+  readonly property real gutter: Style.space(44)
+  readonly property real colW: (width - gutter) / 7
+  readonly property real hourH: Style.space(26)
+  readonly property real spanH: Style.space(20)
+
+  spacing: Style.space(8)
+
+  component PlainText: Text {
+    textFormat: Text.PlainText
+    font.family: Style.font.family
+    color: view.fg
+  }
+
+  function t(key) { return strings ? strings.t(key) : key }
+  function loc() { return Qt.locale(Commons.I18n.formatLocale) }
+  function dayMs(i) { return Model.addDays(weekMs, i) }
+
+  readonly property var selected: {
+    var id = widget ? widget.selectedId : ""
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]
+    return null
+  }
+
+  // Timed blocks for every day, laid out in lanes.
+  readonly property var blocks: {
+    var out = []
+    for (var d = 0; d < 7; d++) {
+      var items = Model.layoutDay(Model.eventsOnDay(list, dayMs(d)), dayMs(d), range.first, range.last)
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i]
+        if (Model.dayStart(it.event.start) !== Model.dayStart(it.event.end - 1) && !it.event.allDay) continue // in the strip
+        out.push({ event: it.event, day: d, lane: it.lane, lanes: it.lanes, top: it.top, bottom: it.bottom })
+      }
+    }
+    return out
+  }
+
+  // ---- header ----
+  Item {
+    width: view.width
+    height: Style.spacing.controlHeight
+    Row {
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(6)
+      Button { iconText: Commons.I18n.rightToLeft ? "\u{F0142}" : "\u{F0141}"; bordered: true; tooltipText: view.t("week.previous"); onClicked: view.widget.weekOffset-- }
+      Button { text: view.t("week.thisWeek"); bordered: true; selected: view.widget && view.widget.weekOffset === 0; onClicked: view.widget.weekOffset = 0 }
+      Button { iconText: Commons.I18n.rightToLeft ? "\u{F0141}" : "\u{F0142}"; bordered: true; tooltipText: view.t("week.next"); onClicked: view.widget.weekOffset++ }
+      PlainText {
+        anchors.verticalCenter: parent.verticalCenter
+        leftPadding: Style.space(8)
+        text: view.loc().toString(new Date(view.weekMs), "d MMM") + " – " + view.loc().toString(new Date(view.dayMs(6)), "d MMM yyyy")
+        font.pixelSize: Style.font.subtitle
+        font.bold: true
+      }
+      PlainText {
+        anchors.verticalCenter: parent.verticalCenter
+        visible: view.weekEvents === null
+        text: view.t("status.loading")
+        color: view.dim
+        font.pixelSize: Style.font.caption
+      }
+    }
+    Row {
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(6)
+      PlainText {
+        anchors.verticalCenter: parent.verticalCenter
+        rightPadding: Style.space(6)
+        color: view.dim
+        font.pixelSize: Style.font.caption
+        text: view.strings ? view.strings.t("week.meetingHours").arg(Model.hm(Model.dayStart(0) + view.hours.start * Model.MINUTE)).arg(Model.hm(Model.dayStart(0) + view.hours.end * Model.MINUTE)) : ""
+      }
+      Button { text: view.t("agenda"); bordered: true; onClicked: view.widget.mode = "agenda" }
+    }
+  }
+
+  // ---- day names ----
+  Row {
+    Item { width: view.gutter; height: 1 }
+    Repeater {
+      model: 7
+      Item {
+        required property int index
+        readonly property bool today: Model.dayStart(view.dayMs(index)) === Model.dayStart(view.nowMs)
+        width: view.colW
+        height: dayName.implicitHeight + Style.space(8)
+        Rectangle {
+          anchors.centerIn: parent
+          width: dayName.implicitWidth + Style.space(14)
+          height: dayName.implicitHeight + Style.space(4)
+          radius: Math.max(3, Style.cornerRadius)
+          color: parent.today ? view.accent : "transparent"
+        }
+        PlainText {
+          id: dayName
+          anchors.centerIn: parent
+          text: view.loc().toString(new Date(view.dayMs(parent.index)), "ddd d")
+          color: parent.today ? Commons.Color.popups.background : (Model.isMeetingDay(view.dayMs(parent.index), view.hours) ? view.fg : view.dim)
+          font.pixelSize: Style.font.body
+          font.bold: parent.today
+        }
+      }
+    }
+  }
+
+  // ---- all-day and overnight strip ----
+  Item {
+    width: view.width
+    height: view.spanRows * (view.spanH + Style.space(3))
+    visible: view.spanRows > 0
+    Repeater {
+      model: view.spans
+      Rectangle {
+        required property var modelData
+        x: view.gutter + modelData.fromDay * view.colW + Style.space(2)
+        y: modelData.row * (view.spanH + Style.space(3))
+        width: (modelData.toDay - modelData.fromDay + 1) * view.colW - Style.space(4)
+        height: view.spanH
+        radius: Math.max(3, Style.cornerRadius)
+        readonly property color c: view.widget.colorFor(modelData.event)
+        readonly property bool picked: view.widget.selectedId === modelData.event.id
+        color: picked ? c : Qt.rgba(c.r, c.g, c.b, 0.25)
+        PlainText {
+          anchors.fill: parent
+          anchors.leftMargin: Style.space(6); anchors.rightMargin: Style.space(6)
+          verticalAlignment: Text.AlignVCenter
+          elide: Text.ElideRight
+          font.pixelSize: Style.font.caption
+          color: parent.picked ? Commons.Color.popups.background : view.fg
+          text: modelData.event.title + (modelData.event.allDay ? "" : " · " + Model.hm(modelData.event.start) + " → " + Model.hm(modelData.event.end))
+        }
+        TapHandler { onTapped: view.widget.selectedId = modelData.event.id }
+      }
+    }
+  }
+
+  // ---- the grid ----
+  Item {
+    id: grid
+    width: view.width
+    height: (view.range.last - view.range.first) * view.hourH
+    clip: true
+
+    // Meeting-hours band and weekend shade, per column.
+    Repeater {
+      model: 7
+      Rectangle {
+        required property int index
+        x: view.gutter + index * view.colW
+        width: view.colW
+        height: grid.height
+        color: Model.isMeetingDay(view.dayMs(index), view.hours) ? "transparent" : Qt.rgba(0, 0, 0, 0.18)
+        Rectangle {
+          visible: Model.isMeetingDay(view.dayMs(parent.index), view.hours)
+          width: parent.width
+          y: (view.hours.start / 60 - view.range.first) * view.hourH
+          height: (view.hours.end - view.hours.start) / 60 * view.hourH
+          color: Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.05)
+        }
+        Rectangle { width: 1; height: parent.height; color: view.line }
+      }
+    }
+
+    // Hour lines and labels.
+    Repeater {
+      model: view.range.last - view.range.first
+      Item {
+        required property int index
+        y: index * view.hourH
+        width: grid.width
+        height: view.hourH
+        Rectangle { x: view.gutter; width: parent.width - view.gutter; height: 1; color: view.line }
+        PlainText {
+          width: view.gutter - Style.space(6)
+          horizontalAlignment: Text.AlignRight
+          y: -Math.round(implicitHeight / 2) + (parent.index === 0 ? Math.round(implicitHeight / 2) : 0)
+          text: (view.range.first + parent.index < 10 ? "0" : "") + (view.range.first + parent.index) + ":00"
+          color: view.dim
+          font.pixelSize: Style.font.caption
+        }
+      }
+    }
+
+    // Events.
+    Repeater {
+      model: view.blocks
+      Rectangle {
+        required property var modelData
+        readonly property color c: view.widget.colorFor(modelData.event)
+        readonly property bool picked: view.widget.selectedId === modelData.event.id
+        readonly property real laneW: (view.colW - Style.space(4)) / modelData.lanes
+        x: view.gutter + modelData.day * view.colW + Style.space(2) + modelData.lane * laneW
+        y: modelData.top / 60 * view.hourH + 1
+        width: laneW - (modelData.lanes > 1 ? Style.space(1) : 0)
+        height: Math.max(Style.space(16), (modelData.bottom - modelData.top) / 60 * view.hourH - 2)
+        radius: Math.max(3, Style.cornerRadius)
+        color: picked ? c : Qt.rgba(c.r, c.g, c.b, modelData.event.tentative ? 0.12 : 0.28)
+        border.width: modelData.event.tentative ? 1 : 0
+        border.color: c
+        clip: true
+        Column {
+          x: Style.space(5); y: Style.space(2)
+          width: parent.width - Style.space(8)
+          PlainText {
+            width: parent.width
+            elide: Text.ElideRight
+            maximumLineCount: Math.max(1, Math.floor((parent.parent.height - Style.space(16)) / (Style.font.caption * 1.3)))
+            wrapMode: Text.Wrap
+            text: modelData.event.title
+            color: parent.parent.picked ? Commons.Color.popups.background : view.fg
+            font.pixelSize: Style.font.caption
+            font.bold: true
+            font.italic: modelData.event.tentative
+          }
+          PlainText {
+            visible: parent.parent.height > Style.space(30)
+            text: Model.hm(modelData.event.start) + "–" + Model.hm(modelData.event.end)
+            color: parent.parent.picked ? Commons.Color.popups.background : view.dim
+            font.pixelSize: Style.font.caption
+          }
+        }
+        TapHandler { onTapped: view.widget.selectedId = modelData.event.id }
+      }
+    }
+
+    // Now.
+    Item {
+      readonly property int day: Math.round((Model.dayStart(view.nowMs) - view.weekMs) / Model.DAY)
+      readonly property real hourFloat: (view.nowMs - Model.dayStart(view.nowMs)) / Model.HOUR
+      visible: day >= 0 && day < 7 && hourFloat >= view.range.first && hourFloat <= view.range.last
+      x: view.gutter + day * view.colW - Style.space(3)
+      y: (hourFloat - view.range.first) * view.hourH - Style.space(3)
+      width: view.colW + Style.space(3)
+      height: Style.space(6)
+      Rectangle { width: Style.space(6); height: width; radius: width / 2; color: view.accent }
+      Rectangle { x: Style.space(3); y: Style.space(2); width: parent.width - Style.space(3); height: Math.max(1, Style.space(2)); color: view.accent }
+    }
+  }
+
+  // ---- free hours per day ----
+  Row {
+    PlainText {
+      width: view.gutter - Style.space(6)
+      horizontalAlignment: Text.AlignRight
+      text: view.t("week.free")
+      color: view.dim
+      font.pixelSize: Style.font.caption
+    }
+    Item { width: Style.space(6); height: 1 }
+    Repeater {
+      model: 7
+      PlainText {
+        required property int index
+        width: view.colW
+        horizontalAlignment: Text.AlignHCenter
+        readonly property bool meeting: Model.isMeetingDay(view.dayMs(index), view.hours)
+        readonly property int minutes: meeting ? Model.freeMinutes(Model.eventsOnDay(view.list, view.dayMs(index)), view.dayMs(index), view.hours) : 0
+        text: !meeting ? "—" : Model.duration(minutes)
+        color: meeting && minutes > 0 ? view.accent : view.dim
+        font.pixelSize: Style.font.bodySmall
+        font.bold: meeting
+      }
+    }
+  }
+
+  // ---- the selected event ----
+  Rectangle {
+    width: view.width
+    height: detail.implicitHeight + Style.space(16)
+    radius: Math.max(3, Style.cornerRadius)
+    color: Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.05)
+
+    PlainText {
+      visible: !view.selected
+      anchors.centerIn: parent
+      text: view.t("week.pick")
+      color: view.dim
+      font.pixelSize: Style.font.bodySmall
+    }
+
+    Item {
+      id: detail
+      visible: !!view.selected
+      x: Style.space(10); y: Style.space(8)
+      width: parent.width - Style.space(20)
+      implicitHeight: view.selected ? Math.max(info.implicitHeight, actions.implicitHeight) : Style.space(16)
+
+      Column {
+        id: info
+        anchors.left: parent.left
+        anchors.right: actions.left
+        anchors.rightMargin: Style.space(12)
+        spacing: Style.space(2)
+        Row {
+          spacing: Style.space(6)
+          Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(8); height: width; radius: width / 2
+            color: view.selected ? view.widget.colorFor(view.selected) : "transparent"
+          }
+          PlainText {
+            text: view.selected ? view.selected.title : ""
+            font.pixelSize: Style.font.body
+            font.bold: true
+            elide: Text.ElideRight
+            width: Math.min(implicitWidth, info.width - Style.space(14))
+          }
+        }
+        PlainText {
+          leftPadding: Style.space(14)
+          width: info.width
+          elide: Text.ElideRight
+          color: view.dim
+          font.pixelSize: Style.font.caption
+          text: {
+            var e = view.selected
+            if (!e) return ""
+            var when = e.allDay ? view.loc().toString(new Date(e.start), "ddd d MMM") + " · " + view.t("allDay")
+              : view.loc().toString(new Date(e.start), "ddd d MMM") + " · " + Model.hm(e.start) + "–" + Model.hm(e.end)
+            var parts = [when]
+            if (e.calendarName) parts.push(e.calendarName)
+            if (e.tentative) parts.push(view.t("tentative"))
+            if (e.location) parts.push(e.location)
+            return parts.join(" · ")
+          }
+        }
+      }
+      Row {
+        id: actions
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(6)
+        Button {
+          visible: !!view.selected && view.selected.joinUrl !== ""
+          text: view.t("join") + (view.selected && view.selected.joinLabel ? " · " + view.selected.joinLabel : "")
+          selected: true
+          bordered: true
+          onClicked: { view.service.join(view.selected); view.widget.close() }
+        }
+        Button {
+          iconText: "\u{F03CC}"
+          text: view.t("openHey")
+          bordered: true
+          onClicked: { view.service.openInHey(view.selected); view.widget.close() }
+        }
+      }
+    }
+  }
+}
