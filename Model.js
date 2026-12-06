@@ -198,7 +198,10 @@ function normalizeEvent(raw) {
     end: endMs,
     allDay: allDay,
     tentative: attendance === "tentative",
+    eventId: cleanText(raw.id, 40),
     calendarId: cleanText(calendar.id, 40),
+    calendarKind: cleanText(calendar.kind, 20),
+    held: false,
     calendarName: cleanText(calendar.name, 80),
     calendarColor: cleanText(calendar.color, 30).toLowerCase(),
     location: location,
@@ -283,7 +286,7 @@ function barState(events, nowMs, options) {
   var lookahead = (opts.lookaheadMinutes > 0 ? opts.lookaheadMinutes : 180) * MINUTE
   var soon = (opts.soonMinutes > 0 ? opts.soonMinutes : 15) * MINUTE
   var timed = []
-  for (var i = 0; i < events.length; i++) if (!events[i].allDay) timed.push(events[i])
+  for (var i = 0; i < events.length; i++) if (!events[i].allDay && !events[i].held) timed.push(events[i])
 
   function pick(list) {
     var join = null, upcoming = null, current = null
@@ -371,7 +374,7 @@ function freeSlots(events, dayMs, hours, minMinutes) {
   var busy = []
   for (var i = 0; i < events.length; i++) {
     var e = events[i]
-    if (e.allDay || e.tentative) continue
+    if (e.allDay || (e.tentative && !e.held)) continue
     var s = Math.max(e.start, from), t = Math.min(e.end, to)
     if (t > s) busy.push([s, t])
   }
@@ -555,8 +558,63 @@ function addEventCommand(opts) {
   if (dateKey(end) !== dateKey(start)) cmd.push("--ends-on", dateKey(end))
   if (opts.calendarId !== undefined && opts.calendarId !== null && isFinite(Number(opts.calendarId))) cmd.push("--calendar", String(Math.round(Number(opts.calendarId))))
   if (validTimeZone(opts.timeZone)) cmd.push("--time-zone", opts.timeZone)
+  if (validEmail(opts.invite)) cmd.push("--invite", String(opts.invite).trim())
   cmd.push("--json")
   return cmd
+}
+
+function validEmail(text) {
+  var s = String(text || "").trim()
+  return s.length > 3 && s.length < 200 && /^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']+$/.test(s)
+}
+
+function validEventId(id) { return /^[0-9]{1,20}$/.test(String(id || "")) }
+
+// Move a hold onto a real calendar under its final title (and invite someone).
+function confirmCommand(opts) {
+  if (!validEventId(opts.eventId)) return null
+  var cmd = ["setpriv", "--pdeathsig", "TERM", "timeout", "60", "hey", "event", "edit", String(opts.eventId)]
+  if (validDate(opts.date)) cmd.push(opts.date)
+  if (opts.calendarId !== undefined && opts.calendarId !== null && isFinite(Number(opts.calendarId))) cmd.push("--calendar", String(Math.round(Number(opts.calendarId))))
+  var title = cleanTitle(opts.title)
+  if (title !== "") cmd.push("--title", title)
+  if (validEmail(opts.invite)) cmd.push("--invite", String(opts.invite).trim())
+  cmd.push("--json")
+  return cmd
+}
+
+function deleteCommand(eventId) {
+  if (!validEventId(eventId)) return null
+  return ["setpriv", "--pdeathsig", "TERM", "timeout", "60", "hey", "event", "delete", String(eventId), "--json"]
+}
+
+// The new event's id from `hey event add --json`, whatever the envelope.
+function createdEventId(text) {
+  var parsed
+  try { parsed = JSON.parse(String(text || "")) } catch (e) { return "" }
+  var candidates = [parsed && parsed.data, parsed && parsed.data && parsed.data.event, parsed && parsed.event, parsed]
+  for (var i = 0; i < candidates.length; i++) {
+    var c = candidates[i]
+    if (c && typeof c === "object" && validEventId(c.id)) return String(c.id)
+  }
+  return ""
+}
+
+// Where holds go: the Maybe calendar you use (the one touched last); an
+// account can have one per address, and HEY hides the ones left unused.
+function holdCalendar(text) {
+  var parsed
+  try { parsed = JSON.parse(String(text || "")) } catch (e) { return null }
+  var list = parsed && Array.isArray(parsed.data) ? parsed.data : []
+  var best = null, bestAt = -1
+  for (var j = 0; j < list.length; j++) {
+    var c = list[j]
+    if (!c || c.kind !== "maybe" || c.owned !== true || !isFinite(Number(c.id))) continue
+    var at = Date.parse(c.updated_at)
+    if (!isFinite(at)) at = 0
+    if (best === null || at > bestAt) { best = Number(c.id); bestAt = at }
+  }
+  return best
 }
 
 // Round down to a step of `minutes` on the local clock.
@@ -567,11 +625,11 @@ function snap(ms, minutes) {
 
 // A draft from a click: an hour from the clicked half hour, cut short by the
 // next confirmed event that day (never under 30 min).
-function draftAt(events, ms) {
-  var start = snap(ms, 30), end = start + HOUR
+function draftAt(events, ms, minutes) {
+  var start = snap(ms, 30), end = start + (minutes || 60) * MINUTE
   for (var i = 0; i < events.length; i++) {
     var e = events[i]
-    if (e.allDay || e.tentative || e.end - e.start >= 12 * HOUR) continue
+    if (e.allDay || (e.tentative && !e.held) || e.end - e.start >= 12 * HOUR) continue
     if (e.start > start && e.start < end) end = e.start
   }
   if (end - start < 30 * MINUTE) end = start + 30 * MINUTE
@@ -583,6 +641,310 @@ function countdownFill(startMs, nowMs, minutes) {
   var left = startMs - nowMs, span = (minutes || 10) * MINUTE
   if (left <= 0 || left > span) return -1
   return 1 - left / span
+}
+
+// ---------- proposals: times offered and held until one is confirmed ----------
+
+// The state file: { v: 1, proposals: [...], recentZones: [...] }.
+function parseProposals(text) {
+  var parsed
+  try { parsed = JSON.parse(String(text || "")) } catch (e) { parsed = null }
+  var out = { proposals: [], recentZones: [] }
+  if (!parsed || typeof parsed !== "object") return out
+  var list = Array.isArray(parsed.proposals) ? parsed.proposals : []
+  for (var i = 0; i < list.length && out.proposals.length < 50; i++) {
+    var p = list[i]
+    if (!p || typeof p !== "object") continue
+    var holds = []
+    var hs = Array.isArray(p.holds) ? p.holds : []
+    for (var j = 0; j < hs.length && holds.length < 12; j++) {
+      var h = hs[j]
+      if (!h || !isFinite(Number(h.start)) || !isFinite(Number(h.end))) continue
+      holds.push({ eventId: validEventId(h.eventId) ? String(h.eventId) : "", start: Number(h.start), end: Number(h.end) })
+    }
+    if (holds.length === 0) continue
+    out.proposals.push({
+      id: cleanText(p.id, 40) || ("p" + i),
+      title: cleanTitle(p.title) || "—",
+      holdTitle: cleanTitle(p.holdTitle),
+      created: isFinite(Number(p.created)) ? Number(p.created) : 0,
+      expiry: ["never", "3d", "7d"].indexOf(p.expiry) >= 0 ? p.expiry : "never",
+      zone: validTimeZone(p.zone) ? p.zone : "",
+      calendarId: isFinite(Number(p.calendarId)) ? Number(p.calendarId) : null,
+      holds: holds
+    })
+  }
+  var zones = Array.isArray(parsed.recentZones) ? parsed.recentZones : []
+  for (var k = 0; k < zones.length && out.recentZones.length < 6; k++) if (validTimeZone(zones[k])) out.recentZones.push(zones[k])
+  return out
+}
+
+function serializeProposals(proposals, recentZones) {
+  return JSON.stringify({ v: 1, proposals: proposals || [], recentZones: recentZones || [] }, null, 2) + "\n"
+}
+
+// Which proposal hold an event is: by its HEY id, or by its time when the id is
+// unknown. Only on a Maybe calendar: a hold moved to a real calendar is a meeting.
+function holdFor(event, proposals) {
+  if (event.calendarKind !== "maybe") return null
+  for (var i = 0; i < proposals.length; i++) {
+    var p = proposals[i]
+    for (var j = 0; j < p.holds.length; j++) {
+      var h = p.holds[j]
+      if (h.eventId !== "" && h.eventId === event.eventId) return { proposal: p, index: j }
+      if (h.eventId === "" && event.calendarKind === "maybe" && event.start === h.start && event.end === h.end) return { proposal: p, index: j }
+    }
+  }
+  return null
+}
+
+// Events with the held ones marked: they count as busy, never as the next meeting.
+function markHeld(events, proposals) {
+  if (!proposals || proposals.length === 0) return events
+  var out = []
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    var hit = holdFor(e, proposals)
+    if (!hit) { out.push(e); continue }
+    var copy = {}
+    for (var k in e) copy[k] = e[k]
+    copy.held = true
+    copy.proposalId = hit.proposal.id
+    out.push(copy)
+  }
+  return out
+}
+
+// Events plus the holds HEY hasn't shown yet (just made, or in a week not
+// loaded), drawn from the proposals themselves: a held slot is never free.
+function withHolds(events, proposals, fromMs, toMs) {
+  var marked = markHeld(events, proposals)
+  if (!proposals || proposals.length === 0) return marked
+  var out = marked.slice()
+  for (var i = 0; i < proposals.length; i++) {
+    var p = proposals[i]
+    for (var j = 0; j < p.holds.length; j++) {
+      var h = p.holds[j]
+      if (fromMs !== undefined && (h.end <= fromMs || h.start >= toMs)) continue
+      var seen = false
+      for (var k = 0; k < marked.length; k++) {
+        var e = marked[k]
+        if (e.held && e.proposalId === p.id && e.start === h.start && e.end === h.end) { seen = true; break }
+      }
+      if (seen) continue
+      out.push({
+        id: "hold:" + p.id + ":" + j, eventId: h.eventId, title: p.holdTitle || p.title, emoji: "", text: p.holdTitle || p.title,
+        start: h.start, end: h.end, allDay: false, tentative: true, held: true, proposalId: p.id,
+        calendarId: "", calendarKind: "maybe", calendarName: "Maybe", calendarColor: "", location: "", joinUrl: "", joinLabel: "", heyUrl: ""
+      })
+    }
+  }
+  out.sort(function(a, b) { return a.start - b.start })
+  return out
+}
+
+function expiryMs(expiry) { return expiry === "3d" ? 3 * DAY : (expiry === "7d" ? 7 * DAY : 0) }
+
+function proposalExpired(p, nowMs) {
+  var span = expiryMs(p.expiry)
+  return span > 0 && p.created > 0 && nowMs >= p.created + span
+}
+
+// ---------- other time zones ----------
+
+var MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 }
+
+// `zdump -V -c Y1,Y2 Zone` lines -> [{ at: ms (UTC), off: minutes }], in order.
+function parseZdump(text) {
+  var out = []
+  var lines = String(text || "").split("\n")
+  var re = /\s(\w{3}) (\w{3})\s+(\d{1,2}) (\d\d):(\d\d):(\d\d) (\d{4}) UT = .*gmtoff=(-?\d+)/
+  for (var i = 0; i < lines.length; i++) {
+    var m = re.exec(lines[i])
+    if (!m || MONTHS[m[2]] === undefined) continue
+    out.push({ at: Date.UTC(Number(m[7]), MONTHS[m[2]], Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])), off: Math.round(Number(m[8]) / 60) })
+  }
+  out.sort(function(a, b) { return a.at - b.at })
+  return out
+}
+
+// "+0530" -> 330
+function parseUtcOffset(text) {
+  var m = /^([+-])(\d\d):?(\d\d)$/.exec(String(text || "").trim())
+  if (!m) return null
+  return (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]))
+}
+
+// A zone's offset in minutes at `ms`, from its transitions (or its current offset when it has none).
+function offsetAt(info, ms) {
+  if (!info) return null
+  var t = info.transitions || []
+  if (t.length === 0) return info.now === undefined ? null : info.now
+  var off = t[0].off
+  for (var i = 0; i < t.length; i++) { if (t[i].at <= ms) off = t[i].off; else break }
+  return off
+}
+
+function gmtLabel(minutes) {
+  if (minutes === null || minutes === undefined) return ""
+  if (minutes === 0) return "GMT"
+  var a = Math.abs(minutes)
+  return "GMT" + (minutes > 0 ? "+" : "−") + Math.floor(a / 60) + (a % 60 ? ":" + (a % 60 < 10 ? "0" : "") + (a % 60) : "")
+}
+
+// Wall-clock parts of `ms` in a zone `off` minutes from UTC.
+function wallParts(ms, off) {
+  var d = new Date(ms + off * MINUTE)
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth(), day: d.getUTCDate(), hour: d.getUTCHours(), minute: d.getUTCMinutes(), dow: d.getUTCDay() }
+}
+
+// Cities people coordinate across, by IANA zone. es/en names; aliases help the search.
+var CITIES = [
+  ["America/Santiago", "Santiago", "Santiago", "Chile", "chile scl"],
+  ["America/Punta_Arenas", "Punta Arenas", "Punta Arenas", "Chile", "magallanes"],
+  ["America/Mexico_City", "Ciudad de México", "Mexico City", "México", "mexico cdmx df guadalajara monterrey"],
+  ["America/Cancun", "Cancún", "Cancún", "México", "quintana roo"],
+  ["America/Tijuana", "Tijuana", "Tijuana", "México", "baja"],
+  ["America/Bogota", "Bogotá", "Bogotá", "Colombia", "medellin cali"],
+  ["America/Lima", "Lima", "Lima", "Perú", "peru"],
+  ["America/Guayaquil", "Quito", "Quito", "Ecuador", "guayaquil"],
+  ["America/Caracas", "Caracas", "Caracas", "Venezuela", ""],
+  ["America/La_Paz", "La Paz", "La Paz", "Bolivia", "santa cruz"],
+  ["America/Asuncion", "Asunción", "Asunción", "Paraguay", ""],
+  ["America/Argentina/Buenos_Aires", "Buenos Aires", "Buenos Aires", "Argentina", "cordoba rosario mendoza"],
+  ["America/Montevideo", "Montevideo", "Montevideo", "Uruguay", ""],
+  ["America/Sao_Paulo", "São Paulo", "São Paulo", "Brasil", "brazil rio de janeiro brasilia"],
+  ["America/Panama", "Ciudad de Panamá", "Panama City", "Panamá", "panama"],
+  ["America/Costa_Rica", "San José", "San José", "Costa Rica", ""],
+  ["America/Guatemala", "Ciudad de Guatemala", "Guatemala City", "Guatemala", ""],
+  ["America/El_Salvador", "San Salvador", "San Salvador", "El Salvador", ""],
+  ["America/Tegucigalpa", "Tegucigalpa", "Tegucigalpa", "Honduras", ""],
+  ["America/Managua", "Managua", "Managua", "Nicaragua", ""],
+  ["America/Santo_Domingo", "Santo Domingo", "Santo Domingo", "República Dominicana", "dominicana"],
+  ["America/Puerto_Rico", "San Juan", "San Juan", "Puerto Rico", ""],
+  ["America/Havana", "La Habana", "Havana", "Cuba", ""],
+  ["America/New_York", "Nueva York", "New York", "Estados Unidos", "usa eeuu boston washington"],
+  ["America/New_York", "Miami", "Miami", "Estados Unidos", "usa eeuu florida"],
+  ["America/Chicago", "Chicago", "Chicago", "Estados Unidos", "usa eeuu texas dallas houston austin"],
+  ["America/Denver", "Denver", "Denver", "Estados Unidos", "usa eeuu"],
+  ["America/Phoenix", "Phoenix", "Phoenix", "Estados Unidos", "usa eeuu arizona"],
+  ["America/Los_Angeles", "Los Ángeles", "Los Angeles", "Estados Unidos", "usa eeuu california san francisco seattle"],
+  ["America/Toronto", "Toronto", "Toronto", "Canadá", "canada montreal"],
+  ["America/Vancouver", "Vancouver", "Vancouver", "Canadá", "canada"],
+  ["Europe/London", "Londres", "London", "Reino Unido", "uk inglaterra"],
+  ["Europe/Dublin", "Dublín", "Dublin", "Irlanda", "ireland"],
+  ["Europe/Lisbon", "Lisboa", "Lisbon", "Portugal", ""],
+  ["Europe/Madrid", "Madrid", "Madrid", "España", "spain espana barcelona valencia sevilla"],
+  ["Atlantic/Canary", "Canarias", "Canary Islands", "España", "tenerife las palmas"],
+  ["Europe/Paris", "París", "Paris", "Francia", "france"],
+  ["Europe/Berlin", "Berlín", "Berlin", "Alemania", "germany munich"],
+  ["Europe/Amsterdam", "Ámsterdam", "Amsterdam", "Países Bajos", "netherlands holanda"],
+  ["Europe/Brussels", "Bruselas", "Brussels", "Bélgica", "belgium"],
+  ["Europe/Zurich", "Zúrich", "Zurich", "Suiza", "switzerland ginebra"],
+  ["Europe/Rome", "Roma", "Rome", "Italia", "italy milan milano"],
+  ["Europe/Stockholm", "Estocolmo", "Stockholm", "Suecia", "sweden"],
+  ["Europe/Copenhagen", "Copenhague", "Copenhagen", "Dinamarca", "denmark"],
+  ["Europe/Warsaw", "Varsovia", "Warsaw", "Polonia", "poland"],
+  ["Europe/Athens", "Atenas", "Athens", "Grecia", "greece"],
+  ["Europe/Istanbul", "Estambul", "Istanbul", "Turquía", "turkey"],
+  ["Europe/Kyiv", "Kiev", "Kyiv", "Ucrania", "ukraine"],
+  ["Europe/Moscow", "Moscú", "Moscow", "Rusia", "russia"],
+  ["Africa/Cairo", "El Cairo", "Cairo", "Egipto", "egypt"],
+  ["Africa/Johannesburg", "Johannesburgo", "Johannesburg", "Sudáfrica", "south africa ciudad del cabo"],
+  ["Africa/Lagos", "Lagos", "Lagos", "Nigeria", ""],
+  ["Asia/Dubai", "Dubái", "Dubai", "Emiratos Árabes Unidos", "uae"],
+  ["Asia/Jerusalem", "Jerusalén", "Jerusalem", "Israel", "tel aviv"],
+  ["Asia/Kolkata", "Bombay", "Mumbai", "India", "delhi bangalore kolkata"],
+  ["Asia/Singapore", "Singapur", "Singapore", "Singapur", ""],
+  ["Asia/Hong_Kong", "Hong Kong", "Hong Kong", "China", ""],
+  ["Asia/Shanghai", "Shanghái", "Shanghai", "China", "beijing pekin"],
+  ["Asia/Tokyo", "Tokio", "Tokyo", "Japón", "japan osaka"],
+  ["Asia/Seoul", "Seúl", "Seoul", "Corea del Sur", "korea"],
+  ["Australia/Sydney", "Sídney", "Sydney", "Australia", "melbourne"],
+  ["Pacific/Auckland", "Auckland", "Auckland", "Nueva Zelanda", "new zealand"]
+]
+
+function foldText(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+}
+
+function cityName(c, lang) { return lang === "es" ? c.es : c.en }
+
+function cityFromRow(r) { return { zone: r[0], es: r[1], en: r[2], country: r[3], alias: r[4] } }
+
+// Old names systemd still hands out for some zones.
+var ZONE_LINKS = {
+  "Chile/Continental": "America/Santiago", "Chile/EasterIsland": "Pacific/Easter", "Mexico/General": "America/Mexico_City",
+  "Brazil/East": "America/Sao_Paulo", "US/Eastern": "America/New_York", "US/Central": "America/Chicago",
+  "US/Mountain": "America/Denver", "US/Pacific": "America/Los_Angeles", "US/Arizona": "America/Phoenix",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires", "Asia/Calcutta": "Asia/Kolkata", "Europe/Kiev": "Europe/Kyiv",
+  "GB": "Europe/London", "Japan": "Asia/Tokyo", "Etc/UTC": "UTC"
+}
+
+function canonicalZone(zone) { return ZONE_LINKS[zone] || zone }
+
+// A city for a zone: the first listed, or one made from the zone's own name.
+function cityForZone(zone) {
+  zone = canonicalZone(zone)
+  for (var i = 0; i < CITIES.length; i++) if (CITIES[i][0] === zone) return cityFromRow(CITIES[i])
+  var parts = String(zone || "").split("/")
+  var name = (parts[parts.length - 1] || zone || "").replace(/_/g, " ")
+  return { zone: zone, es: name, en: name, country: parts.length > 1 ? parts[0].replace(/_/g, " ") : "", alias: "" }
+}
+
+// Search the cities (and, past them, every IANA zone the machine knows).
+function searchCities(query, allZones, limit) {
+  var q = foldText(query).trim()
+  var max = limit || 8
+  if (q === "") return []
+  var out = [], seen = {}
+  for (var i = 0; i < CITIES.length && out.length < max; i++) {
+    var c = cityFromRow(CITIES[i])
+    if (foldText(c.es + " " + c.en + " " + c.country + " " + c.alias + " " + c.zone).indexOf(q) < 0) continue
+    seen[c.zone + "|" + c.es] = true
+    out.push(c)
+  }
+  var zones = allZones || []
+  for (var j = 0; j < zones.length && out.length < max; j++) {
+    if (foldText(zones[j]).replace(/_/g, " ").indexOf(q) < 0) continue
+    var known = false
+    for (var k = 0; k < out.length; k++) if (out[k].zone === zones[j]) known = true
+    if (!known) out.push(cityForZone(zones[j]))
+  }
+  return out
+}
+
+// The message that goes with a proposal, in a few languages; dates are filled in by the caller.
+var MESSAGES = {
+  es: { head: "Te propongo estos horarios (hora de %1, %2):", foot: "¿Cuál te acomoda?", mine: "(%1 en %2)" },
+  en: { head: "Here are a few times that work for me (%1 time, %2):", foot: "Would any of these work for you?", mine: "(%1 in %2)" },
+  pt: { head: "Proponho estes horários (hora de %1, %2):", foot: "Algum destes funciona para você?", mine: "(%1 em %2)" },
+  fr: { head: "Je vous propose ces créneaux (heure de %1, %2) :", foot: "L'un d'eux vous convient-il ?", mine: "(%1 à %2)" },
+  de: { head: "Hier ein paar Termine, die mir passen (Zeit in %1, %2):", foot: "Passt dir einer davon?", mine: "(%1 in %2)" },
+  it: { head: "Ti propongo questi orari (ora di %1, %2):", foot: "Ti va bene uno di questi?", mine: "(%1 a %2)" },
+  nl: { head: "Een paar tijden die mij uitkomen (tijd in %1, %2):", foot: "Past een van deze jou?", mine: "(%1 in %2)" },
+  ja: { head: "以下の日時はいかがでしょうか（%1時間、%2）：", foot: "ご都合のよい日時はありますか？", mine: "（%2では%1）" },
+  zh: { head: "以下时间我都可以（%1时间，%2）：", foot: "哪个时间适合你？", mine: "（%2时间 %1）" }
+}
+
+function messageLang(code) {
+  var base = String(code || "en").split("-")[0]
+  return MESSAGES[base] ? base : "en"
+}
+
+function fill(template, a, b) { return String(template).replace("%1", a).replace("%2", b) }
+
+// The message to send: rows are { date, theirs, mine } already formatted; `mine` only when the zones differ.
+function buildMessage(lang, place, gmt, rows, minePlace) {
+  var L = MESSAGES[messageLang(lang)]
+  var out = [fill(L.head, place, gmt)]
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i]
+    out.push("• " + r.date + ", " + r.theirs + (r.mine ? " " + fill(L.mine, r.mine, minePlace) : ""))
+  }
+  out.push("")
+  out.push(L.foot)
+  return out.join("\n")
 }
 
 // ---------- the week ----------
@@ -761,6 +1123,6 @@ if (typeof module !== "undefined") {
     freeMinutes: freeMinutes, busyMinutes: busyMinutes, agendaRows: agendaRows, layoutDay: layoutDay,
     spanningItems: spanningItems, visibleHours: visibleHours, themeSlot: themeSlot, parseColors: parseColors,
     calendarColor: calendarColor, visibleEvents: visibleEvents, weekCommand: weekCommand,
-    watchCommand: watchCommand, watchLine: watchLine, meetingKind: meetingKind, writableCalendars: writableCalendars, validTimeZone: validTimeZone, cleanTitle: cleanTitle, addEventCommand: addEventCommand, snap: snap, draftAt: draftAt, countdownFill: countdownFill, conflicts: conflicts, nextEventAfter: nextEventAfter, upcoming: upcoming, dayStrip: dayStrip, joinLabel: joinLabel, isMeetingDay: isMeetingDay
+    watchCommand: watchCommand, watchLine: watchLine, meetingKind: meetingKind, validEmail: validEmail, validEventId: validEventId, confirmCommand: confirmCommand, deleteCommand: deleteCommand, createdEventId: createdEventId, holdCalendar: holdCalendar, parseProposals: parseProposals, serializeProposals: serializeProposals, holdFor: holdFor, markHeld: markHeld, withHolds: withHolds, expiryMs: expiryMs, proposalExpired: proposalExpired, parseZdump: parseZdump, parseUtcOffset: parseUtcOffset, offsetAt: offsetAt, gmtLabel: gmtLabel, wallParts: wallParts, CITIES: CITIES, foldText: foldText, cityName: cityName, cityForZone: cityForZone, canonicalZone: canonicalZone, buildMessage: buildMessage, searchCities: searchCities, MESSAGES: MESSAGES, messageLang: messageLang, fill: fill, writableCalendars: writableCalendars, validTimeZone: validTimeZone, cleanTitle: cleanTitle, addEventCommand: addEventCommand, snap: snap, draftAt: draftAt, countdownFill: countdownFill, conflicts: conflicts, nextEventAfter: nextEventAfter, upcoming: upcoming, dayStrip: dayStrip, joinLabel: joinLabel, isMeetingDay: isMeetingDay
   }
 }

@@ -334,6 +334,7 @@ Column {
           font.pixelSize: Style.font.caption
           text: {
             if (!rowItem.ev) return ""
+            if (rowItem.ev.held) return "\u{F051F} " + view.t("hold.agenda")
             var parts = []
             if (rowItem.ev.calendarName) parts.push(rowItem.ev.calendarName)
             if (rowItem.ev.tentative) parts.push(view.t("tentative"))

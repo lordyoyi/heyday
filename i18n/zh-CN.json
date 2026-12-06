@@ -30,16 +30,66 @@
   "week.thisWeek": "本周",
   "week.meetingHours": "会议时间 %1–%2",
   "week.free": "空闲",
-  "week.pick": "点击日程查看详情，点击空闲时间可将其占用。",
+  "week.pick": "点击日程查看详情，或点击空闲时间选择一个或多个时段；然后命名并提议、预订或屏蔽。",
   "duration.min": "%1 分钟",
   "duration.h": "%1 小时",
   "duration.hm": "%1 小时 %2 分钟",
   "conflict.with": "与 %1 冲突",
   "next.after": "接下来：%1",
-  "compose.title": "标题",
-  "compose.create": "创建",
-  "compose.block": "占用",
+  "compose.title": "是什么？例如：与 Diego 通话",
   "compose.blockTitle": "忙碌",
-  "compose.cancel": "取消",
-  "compose.creating": "正在 HEY 中创建…"
+  "compose.cancel": "清除",
+  "compose.creating": "正在 HEY 中创建…",
+  "pick.length": "点击选取",
+  "pick.count": {
+    "other": "已选 %1 个时段"
+  },
+  "verb.propose": "提议",
+  "verb.book": "预订",
+  "verb.block": "屏蔽",
+  "verb.proposeHint": "提议会在你的 Maybe 日历中保留这些时段，直到你确认其中一个，并复制要发送的消息。",
+  "verb.needTitle": "提议或预订需要名称；屏蔽可以不填。",
+  "hold.title": "%1？",
+  "hold.label": "保留 %1/%2",
+  "proposal.waiting": "等待回复",
+  "proposal.close": "关闭",
+  "proposal.holds": {
+    "other": "保留了 %1 个时段"
+  },
+  "proposal.for": "按%1时间发送",
+  "proposal.confirm": "确认",
+  "proposal.invite": "邀请（邮箱，可选）",
+  "proposal.badEmail": "这不像邮箱地址。",
+  "proposal.expiry": "如果没有回复",
+  "expiry.never": "继续保留",
+  "expiry.3d": "3 天后释放",
+  "expiry.7d": "1 周后释放",
+  "proposal.copy": "复制消息",
+  "proposal.copied": "已复制消息。",
+  "proposal.lang": "消息语言",
+  "proposal.release": "全部释放",
+  "proposal.pending": "等待回复",
+  "proposal.working": "正在保存到 HEY…",
+  "proposal.noMaybe": "在 HEY 中找不到 Maybe 日历。",
+  "done.booked": "已预订：%1",
+  "done.proposed": "已提议：时段已保留，消息已复制。",
+  "done.released": {
+    "other": "已释放 %1 个保留"
+  },
+  "done.blocked": {
+    "other": "已屏蔽 %1 个时段"
+  },
+  "detail.back": {
+    "other": "返回已选的 %1 个时段"
+  },
+  "zone.button": "时区",
+  "zone.tooltip": "按其他城市的时间查看本周",
+  "zone.search": "搜索城市…",
+  "zone.reset": "回到我的时间（%1）",
+  "zone.recent": "最近",
+  "zone.none": "未找到城市。",
+  "zone.mine": "你",
+  "zone.early": "当地较早",
+  "zone.late": "当地较晚",
+  "hold.agenda": "已保留，等待回复"
 }

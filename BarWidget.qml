@@ -142,7 +142,7 @@ BarWidget {
   property string mode: "agenda"
   function close() { popupOpen = false }
   function toggle() {
-    if (!popupOpen) { mode = "agenda"; weekOffset = 0; selectedId = ""; draft = null; typing = false }
+    if (!popupOpen) { mode = "agenda"; weekOffset = 0; selectedId = ""; picks = []; proposalId = ""; otherZone = ""; typing = false; doneText = "" }
     popupOpen = !popupOpen
   }
 
@@ -175,6 +175,17 @@ BarWidget {
       var ms = Date.parse(when)
       if (isFinite(ms) && minutes > 0) root.compose(ms, ms + minutes * Model.MINUTE)
     }
+    // Pick a slot in the week ("2026-12-15T10:00", 60), as a click on free time does.
+    function pick(when: string, minutes: int): void {
+      var ms = Date.parse(when)
+      if (!isFinite(ms) || minutes <= 0) return
+      if (!root.popupOpen) root.toggle()
+      root.mode = "week"
+      root.weekOffset = Math.round((Model.weekStart(ms) - Model.weekStart(root.nowMs)) / (7 * Model.DAY))
+      root.togglePick(ms, ms + minutes * Model.MINUTE)
+    }
+    // Read the week in another zone ("America/Mexico_City"); "" goes back to yours.
+    function zone(name: string): void { root.setZone(name === "" ? root.ownZone : name) }
     function join(): void { root.joinNow() }
     // Try the start-of-meeting glow.
     function glow(): void { root.startGlow(root.current) }
@@ -392,21 +403,154 @@ BarWidget {
   onViewedWeekKeyChanged: if (mode === "week" && service) service.viewWeek(viewedWeekKey)
   onModeChanged: if (mode === "week" && service) service.viewWeek(viewedWeekKey)
 
-  // A draft event picked in the week (a click or a drag on free time), being composed.
-  property var draft: null
+  // ---- planning in the week ----
+  // Slots picked on free time (a click takes `pickMinutes`, a drag its own span),
+  // then named and given a verb: propose, book or block.
+  property var picks: []
+  property int pickMinutes: 60
   property bool typing: false
+  property string proposalId: ""       // the proposal shown in the side panel
+  property string otherZone: ""        // a second zone to read the week in; "" = only yours
+  property string doneText: ""         // what the last verb did, until the next pick
+  property string messageLang: ""      // "" = the shell's language
+
+  readonly property string ownZone: service && service.timeZone ? service.timeZone : ""
+  readonly property var otherInfo: otherZone !== "" && service ? service.zoneInfo[otherZone] : null
+  readonly property var proposal: {
+    var list = service ? service.proposals : []
+    for (var i = 0; i < list.length; i++) if (list[i].id === proposalId) return list[i]
+    return null
+  }
+
+  // A proposal sent in another zone reads the week in that zone.
+  onProposalChanged: if (proposal && proposal.zone && proposal.zone !== otherZone) setZone(proposal.zone)
+
   function compose(start, end) {
     if (!popupOpen) toggle()
     weekOffset = Math.round((Model.weekStart(start) - Model.weekStart(nowMs)) / (7 * Model.DAY))
     selectedId = ""
-    draft = { start: start, end: end }
+    proposalId = ""
+    picks = [{ start: start, end: end }]
     mode = "week"
   }
-  onSelectedIdChanged: if (selectedId !== "") draft = null
+
+  // A click on a pick takes it back; otherwise it joins the others (up to six).
+  function togglePick(start, end) {
+    var kept = picks.filter(function(p) { return !(p.start < end && start < p.end) })
+    if (kept.length !== picks.length && kept.length === picks.length - 1 && picks.some(function(p) { return p.start === start })) { picks = kept; return }
+    if (kept.length >= 6) return
+    kept.push({ start: start, end: end })
+    kept.sort(function(a, b) { return a.start - b.start })
+    selectedId = ""
+    proposalId = ""
+    doneText = ""
+    picks = kept
+  }
+  function removePick(index) { picks = picks.filter(function(p, i) { return i !== index }) }
+
+  function setZone(zone) {
+    zone = Model.canonicalZone(zone)
+    otherZone = zone === Model.canonicalZone(ownZone) ? "" : zone
+    if (otherZone !== "" && service) { service.ensureZone(otherZone); service.rememberZone(otherZone) }
+  }
+
+  // Minutes east of UTC: mine from the machine, theirs from zdump.
+  function ownOffset(ms) { return -new Date(ms).getTimezoneOffset() }
+  function offsetIn(zone, ms) {
+    if (zone === "" || !service) return ownOffset(ms)
+    var off = Model.offsetAt(service.zoneInfo[zone], ms)
+    return off === null ? ownOffset(ms) : off
+  }
+  // `ms` as the wall clock reads in `zone`, as a local Date to format.
+  function wallDate(zone, ms) {
+    var w = Model.wallParts(ms, offsetIn(zone, ms))
+    return new Date(w.year, w.month, w.day, w.hour, w.minute)
+  }
+  function timeIn(zone, ms) { var d = wallDate(zone, ms); return use24 ? Model.hm(d.getTime()) : loc.toString(d, "h:mm AP") }
+  function spanIn(zone, a, b) { return timeIn(zone, a) + "–" + timeIn(zone, b) }
+  function cityOf(zone) {
+    var lang = String(Commons.I18n.formatLocale || "en").split(/[-_]/)[0]
+    return Model.cityName(Model.cityForZone(zone), lang === "es" ? "es" : "en")
+  }
+  // A short note when the time lands early or late over there.
+  function oddHour(zone, ms) {
+    var h = Model.wallParts(ms, offsetIn(zone, ms)).hour
+    return h < 8 ? strings.t("zone.early") : (h >= 20 ? strings.t("zone.late") : "")
+  }
+
+  // The message for a proposal, in the shell's language or the one picked.
+  function proposalMessage(p) {
+    if (!p) return ""
+    var lang = messageLang !== "" ? messageLang : String(Commons.I18n.formatLocale || "en")
+    var mloc = Qt.locale(lang)
+    var use24m = Model.messageLang(lang) !== "en"
+    var theirZone = p.zone || ""
+    function hm(zone, ms) { var d = wallDate(zone, ms); return use24m ? Model.hm(d.getTime()) : mloc.toString(d, "h:mm AP") }
+    var rows = p.holds.map(function(h) {
+      var d = wallDate(theirZone, h.start)
+      var date = mloc.toString(d, Model.withoutYear(mloc.dateFormat(Locale.LongFormat)))
+      return { date: date, theirs: hm(theirZone, h.start) + "–" + hm(theirZone, h.end), mine: theirZone !== "" ? hm("", h.start) + "–" + hm("", h.end) : "" }
+    })
+    var placeZone = theirZone !== "" ? theirZone : ownZone
+    var place = Model.cityName(Model.cityForZone(placeZone), Model.messageLang(lang) === "es" ? "es" : "en")
+    var mine = Model.cityName(Model.cityForZone(ownZone), Model.messageLang(lang) === "es" ? "es" : "en")
+    return Model.buildMessage(lang, place, Model.gmtLabel(offsetIn(theirZone, p.holds[0].start)), rows, mine)
+  }
+  function copyProposal(p) {
+    if (!p) return
+    Quickshell.clipboardText = proposalMessage(p)
+    doneText = strings.t("proposal.copied")
+  }
+
+  // The verbs.
+  function proposePicks(title, calendarId, expiry) {
+    if (!service || picks.length === 0) return
+    var clean = Model.cleanTitle(title)
+    if (clean === "") return
+    service.propose({ title: clean, slots: picks, calendarId: calendarId, zone: otherZone, expiry: expiry || "never",
+                      holdTitle: strings.t("hold.title").arg(clean), noCalendarText: strings.t("proposal.noMaybe") })
+  }
+  function bookPicks(title, calendarId, invite) {
+    if (!service || picks.length !== 1) return
+    var clean = Model.cleanTitle(title)
+    if (clean === "") return
+    service.addEvent({ title: clean, slots: picks, calendarId: calendarId, invite: invite })
+    _lastVerb = "booked"
+  }
+  function blockPicks(title, calendarId) {
+    if (!service || picks.length === 0) return
+    var clean = Model.cleanTitle(title)
+    service.addEvent({ title: clean !== "" ? clean : strings.t("compose.blockTitle"), slots: picks, calendarId: calendarId })
+    _lastVerb = "blocked"
+  }
+  property string _lastVerb: ""
+
   Connections {
     target: root.service
-    function onCreated() { root.draft = null; root.typing = false }
+    function onCreated() {
+      var n = root.picks.length
+      root.doneText = root._lastVerb === "blocked" ? root.strings_tn("done.blocked", n) : strings.t("done.booked").arg(n === 1 ? root.weekday(root.picks[0].start, false) + " " + root.monthDay(root.picks[0].start) + " · " + root.span(root.picks[0].start, root.picks[0].end) : "")
+      root.picks = []
+      root.typing = false
+    }
+    function onProposed(id) {
+      root.picks = []
+      root.typing = false
+      root.proposalId = id
+      root.copyProposal(root.proposal)
+      root.doneText = strings.t("done.proposed")
+    }
+    function onSettled(kind, id, summary) {
+      if (root.proposalId === id) root.proposalId = ""
+      var f = String(summary).split("|")
+      if (kind === "confirmed") {
+        var a = Number(f[f.length - 3]), b = Number(f[f.length - 2]), released = Number(f[f.length - 1])
+        root.doneText = strings.t("done.booked").arg(root.weekday(a, false) + " " + root.monthDay(a) + " · " + root.span(a, b))
+          + (released > 0 ? " · " + root.strings_tn("done.released", released) : "")
+      } else root.doneText = root.strings_tn("done.released", Number(f[f.length - 1]))
+    }
   }
+  function strings_tn(key, n) { return strings.tn(key, n).arg(Commons.I18n.formatNumber(n)) }
 
   // ---- the keyboard ----
   // Events the arrows step through: today and tomorrow in the agenda, the week in the week.
@@ -477,8 +621,22 @@ BarWidget {
       else joinNow()
     } else if (k === "w") mode = mode === "week" ? "agenda" : "week"
     else if (k === "t") { weekOffset = 0; selectedId = "" }
-    else if (k === "c") copyEvent(selectedEvent)
+    else if (k === "c") { if (proposal) copyProposal(proposal); else copyEvent(selectedEvent) }
     else if (k === "r") refresh()
+    else if (k === "p") nextProposal()
+  }
+
+  // P: step through the proposals waiting for an answer.
+  function nextProposal() {
+    var list = service ? service.proposals : []
+    if (list.length === 0) return
+    var at = -1
+    for (var i = 0; i < list.length; i++) if (list[i].id === proposalId) at = i
+    var p = list[(at + 1) % list.length]
+    mode = "week"
+    selectedId = ""
+    proposalId = p.id
+    weekOffset = Math.round((Model.weekStart(p.holds[0].start) - Model.weekStart(nowMs)) / (7 * Model.DAY))
   }
 
   // Super+Alt+C: agenda, then the week, then closed.
@@ -496,7 +654,7 @@ BarWidget {
     open: root.popupOpen
     centerOnBar: false
     focusTarget: keys
-    contentWidth: root.mode === "week" ? popup.fittedContentWidth(Style.space(1080)) : popup.fittedContentWidth(Style.space(440))
+    contentWidth: root.mode === "week" ? popup.fittedContentWidth(Style.space(1320)) : popup.fittedContentWidth(Style.space(440))
     contentHeight: popup.fittedContentHeight(keys.implicitHeight)
 
     PanelKeyCatcher {

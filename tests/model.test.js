@@ -288,3 +288,116 @@ test("countdownFill runs over the last ten minutes", () => {
   assert.equal(M.countdownFill(start, local(2026, 12, 7, 12, 25)), 0.5)
   assert.equal(M.countdownFill(start, start), -1)
 })
+
+test("held proposals count as busy; other maybes don't", () => {
+  const maybeCal = { id: 9, name: "Maybe", kind: "maybe" }
+  const ev = M.parseWeek(week([
+    raw("Llamada con Diego", local(2026, 12, 8, 10), local(2026, 12, 8, 11), { id: 501, calendar: maybeCal }),
+    raw("Otra cosa", local(2026, 12, 8, 15), local(2026, 12, 8, 16), { id: 502, calendar: maybeCal })
+  ])).events
+  const proposals = [{ id: "p1", title: "Llamada con Diego", holds: [{ eventId: "501", start: local(2026, 12, 8, 10), end: local(2026, 12, 8, 11) }] }]
+  const marked = M.markHeld(ev, proposals)
+  assert.equal(marked.find(e => e.title === "Llamada con Diego").held, true)
+  assert.equal(marked.find(e => e.title === "Otra cosa").held, false)
+  const free = M.freeSlots(marked, local(2026, 12, 8), M.meetingHours({}))
+  assert.deepEqual(free.map(f => M.hm(f.start) + "-" + M.hm(f.end)), ["11:00-18:00"])
+})
+
+test("holds match by time on a Maybe calendar when the id is unknown", () => {
+  const ev = M.parseWeek(week([raw("X", local(2026, 12, 8, 10), local(2026, 12, 8, 11), { id: 7, calendar: { id: 9, kind: "maybe" } })])).events
+  const hit = M.holdFor(ev[0], [{ id: "p", title: "X", holds: [{ eventId: "", start: local(2026, 12, 8, 10), end: local(2026, 12, 8, 11) }] }])
+  assert.equal(hit.proposal.id, "p")
+})
+
+test("proposal file round trip drops junk", () => {
+  const text = M.serializeProposals([{ id: "p1", title: "A\nB", created: 5, expiry: "3d", zone: "America/Mexico_City", calendarId: 3, holds: [{ eventId: "12", start: 1, end: 2 }, { eventId: "x;rm", start: 3, end: 4 }, { start: "no" }] }], ["Europe/Madrid", "bad zone!"])
+  const back = M.parseProposals(text)
+  assert.equal(back.proposals[0].title, "A B")
+  assert.deepEqual(back.proposals[0].holds.map(h => h.eventId), ["12", ""])
+  assert.deepEqual(back.recentZones, ["Europe/Madrid"])
+  assert.deepEqual(M.parseProposals("garbage").proposals, [])
+  assert.equal(M.proposalExpired({ expiry: "3d", created: 0 }, 1e13), false)
+  assert.equal(M.proposalExpired({ expiry: "3d", created: 1000 }, 1000 + 3 * 86400000), true)
+  assert.equal(M.proposalExpired({ expiry: "never", created: 1000 }, 1e13), false)
+})
+
+test("confirm and delete commands refuse bad ids", () => {
+  assert.equal(M.confirmCommand({ eventId: "1; rm" }), null)
+  assert.deepEqual(M.confirmCommand({ eventId: "42", date: "2026-12-08", calendarId: 3, title: "Llamada", invite: "a@b.co" }).slice(5),
+    ["hey", "event", "edit", "42", "2026-12-08", "--calendar", "3", "--title", "Llamada", "--invite", "a@b.co", "--json"])
+  assert.ok(!M.confirmCommand({ eventId: "42", invite: "not an email" }).includes("--invite"))
+  assert.equal(M.deleteCommand("abc"), null)
+  assert.equal(M.deleteCommand("42")[7], "delete")
+  assert.equal(M.createdEventId(JSON.stringify({ ok: true, data: { id: 77 } })), "77")
+  assert.equal(M.createdEventId("nope"), "")
+})
+
+test("holdCalendar picks the Maybe used last", () => {
+  const text = JSON.stringify({ data: [
+    { id: 1, kind: "maybe", owned: true, updated_at: "2026-10-03T18:08:09Z" },
+    { id: 2, kind: "maybe", owned: true, updated_at: "2024-03-14T14:15:00Z" },
+    { id: 3, kind: "normal", owned: true, updated_at: "2026-12-01T00:00:00Z" },
+    { id: 4, kind: "maybe", owned: false, updated_at: "2026-12-01T00:00:00Z" }
+  ] })
+  assert.equal(M.holdCalendar(text), 1)
+  assert.equal(M.holdCalendar("x"), null)
+})
+
+test("held events never take the bar", () => {
+  const ev = M.markHeld(M.parseWeek(week([raw("X", local(2026, 12, 8, 10), local(2026, 12, 8, 11), { id: 7, calendar: { id: 9, kind: "maybe" } })])).events,
+    [{ id: "p", title: "X", holds: [{ eventId: "7", start: 0, end: 0 }] }])
+  assert.equal(M.barState(ev, local(2026, 12, 8, 9, 50)).kind, "idle")
+})
+
+test("zdump transitions give the offset at a moment", () => {
+  const z = M.parseZdump(`America/New_York     Sun Mar  8 06:59:59 2026 UT = Sun Mar  8 01:59:59 2026 EST isdst=0 gmtoff=-18000
+America/New_York     Sun Mar  8 07:00:00 2026 UT = Sun Mar  8 03:00:00 2026 EDT isdst=1 gmtoff=-14400
+America/New_York     Sun Nov  1 06:00:00 2026 UT = Sun Nov  1 01:00:00 2026 EST isdst=0 gmtoff=-18000`)
+  const info = { transitions: z }
+  assert.equal(M.offsetAt(info, Date.UTC(2026, 0, 10)), -300)
+  assert.equal(M.offsetAt(info, Date.UTC(2026, 6, 10)), -240)
+  assert.equal(M.offsetAt(info, Date.UTC(2026, 11, 10)), -300)
+  assert.equal(M.offsetAt({ transitions: [], now: 330 }, 0), 330)
+  assert.equal(M.parseUtcOffset("+0530"), 330)
+  assert.equal(M.gmtLabel(-360), "GMT−6")
+  assert.equal(M.gmtLabel(330), "GMT+5:30")
+  const w = M.wallParts(Date.UTC(2026, 11, 8, 13, 0), -360)
+  assert.deepEqual([w.day, w.hour, w.dow], [8, 7, 2])
+})
+
+test("searchCities finds cities with or without accents, then raw zones", () => {
+  assert.equal(M.searchCities("mexico")[0].zone, "America/Mexico_City")
+  assert.equal(M.searchCities("bogota")[0].es, "Bogotá")
+  assert.equal(M.searchCities("tok")[0].en, "Tokyo")
+  const raw = M.searchCities("kathmandu", ["Asia/Kathmandu"])
+  assert.equal(raw[0].zone, "Asia/Kathmandu")
+  assert.equal(M.cityForZone("America/Santiago").es, "Santiago")
+  assert.equal(M.messageLang("pt-BR"), "pt")
+  assert.equal(M.messageLang("xx"), "en")
+})
+
+test("buildMessage lists the times in their zone, with mine alongside", () => {
+  const text = M.buildMessage("es-CL", "Ciudad de México", "GMT−6", [{ date: "martes 8 de diciembre", theirs: "07:00–08:00", mine: "10:00–11:00" }], "Santiago")
+  assert.equal(text, "Te propongo estos horarios (hora de Ciudad de México, GMT−6):\n• martes 8 de diciembre, 07:00–08:00 (10:00–11:00 en Santiago)\n\n¿Cuál te acomoda?")
+  assert.ok(M.buildMessage("en", "Santiago", "GMT−3", [{ date: "Tuesday, December 8", theirs: "10:00–11:00 AM", mine: "" }], "").includes("• Tuesday, December 8, 10:00–11:00 AM\n"))
+  assert.equal(M.cityForZone("Chile/Continental").es, "Santiago")
+})
+
+test("a hold moved off the Maybe calendar is no longer a hold", () => {
+  const ev = M.parseWeek(week([raw("X", local(2026, 12, 8, 10), local(2026, 12, 8, 11), { id: 7, calendar: { id: 3, kind: "normal" } })])).events
+  assert.equal(M.holdFor(ev[0], [{ id: "p", title: "X", holds: [{ eventId: "7", start: 0, end: 0 }] }]), null)
+})
+
+test("withHolds draws holds HEY hasn't shown, once, and they count as busy", () => {
+  const maybeCal = { id: 9, name: "Maybe", kind: "maybe" }
+  const ev = M.parseWeek(week([raw("¿X?", local(2026, 12, 8, 10), local(2026, 12, 8, 11), { id: 501, calendar: maybeCal })])).events
+  const proposals = [{ id: "p1", title: "X", holdTitle: "¿X?", holds: [
+    { eventId: "501", start: local(2026, 12, 8, 10), end: local(2026, 12, 8, 11) },
+    { eventId: "", start: local(2026, 12, 8, 15), end: local(2026, 12, 8, 16) },
+    { eventId: "", start: local(2026, 12, 20, 15), end: local(2026, 12, 20, 16) }] }]
+  const all = M.withHolds(ev, proposals, local(2026, 12, 7), local(2026, 12, 14))
+  assert.equal(all.length, 2)
+  assert.ok(all.every(e => e.held))
+  const free = M.freeSlots(all, local(2026, 12, 8), M.meetingHours({}))
+  assert.deepEqual(free.map(f => M.hm(f.start) + "-" + M.hm(f.end)), ["11:00-15:00", "16:00-18:00"])
+})

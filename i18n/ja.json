@@ -30,16 +30,66 @@
   "week.thisWeek": "今週",
   "week.meetingHours": "会議時間 %1–%2",
   "week.free": "空き",
-  "week.pick": "予定をクリックすると詳細、空き時間をクリックするとブロックできます。",
+  "week.pick": "予定をクリックで詳細、空き時間をクリックで1つ以上の時間を選択。名前を付けて、提案・登録・ブロックできます。",
   "duration.min": "%1分",
   "duration.h": "%1時間",
   "duration.hm": "%1時間%2分",
   "conflict.with": "%1と重複",
   "next.after": "次: %1",
-  "compose.title": "タイトル",
-  "compose.create": "作成",
-  "compose.block": "ブロック",
+  "compose.title": "内容（例：Diegoと通話）",
   "compose.blockTitle": "予定あり",
-  "compose.cancel": "キャンセル",
-  "compose.creating": "HEYに作成中…"
+  "compose.cancel": "クリア",
+  "compose.creating": "HEYに作成中…",
+  "pick.length": "クリックで",
+  "pick.count": {
+    "other": "%1件選択"
+  },
+  "verb.propose": "提案",
+  "verb.book": "登録",
+  "verb.block": "ブロック",
+  "verb.proposeHint": "提案すると、1つ確定するまでMaybeカレンダーでこれらの時間を押さえ、送るメッセージをコピーします。",
+  "verb.needTitle": "提案・登録には名前が必要です。ブロックは名前なしでも可。",
+  "hold.title": "%1？",
+  "hold.label": "仮押さえ %1/%2",
+  "proposal.waiting": "返事待ち",
+  "proposal.close": "閉じる",
+  "proposal.holds": {
+    "other": "%1件を仮押さえ中"
+  },
+  "proposal.for": "%1時間で送信",
+  "proposal.confirm": "確定",
+  "proposal.invite": "招待（メール、任意）",
+  "proposal.badEmail": "メールアドレスではないようです。",
+  "proposal.expiry": "返事がない場合",
+  "expiry.never": "押さえたまま",
+  "expiry.3d": "3日後に解放",
+  "expiry.7d": "1週間後に解放",
+  "proposal.copy": "メッセージをコピー",
+  "proposal.copied": "コピーしました。",
+  "proposal.lang": "メッセージの言語",
+  "proposal.release": "すべて解放",
+  "proposal.pending": "返事待ち",
+  "proposal.working": "HEYに保存中…",
+  "proposal.noMaybe": "HEYにMaybeカレンダーが見つかりません。",
+  "done.booked": "登録しました：%1",
+  "done.proposed": "提案しました：時間を押さえ、メッセージをコピーしました。",
+  "done.released": {
+    "other": "%1件を解放"
+  },
+  "done.blocked": {
+    "other": "%1件をブロック"
+  },
+  "detail.back": {
+    "other": "選択した%1件に戻る"
+  },
+  "zone.button": "タイムゾーン",
+  "zone.tooltip": "別の都市の時間で週を見る",
+  "zone.search": "都市を検索…",
+  "zone.reset": "自分の時間に戻す（%1）",
+  "zone.recent": "最近",
+  "zone.none": "見つかりません。",
+  "zone.mine": "自分",
+  "zone.early": "現地は早朝",
+  "zone.late": "現地は夜",
+  "hold.agenda": "仮押さえ・返事待ち"
 }
