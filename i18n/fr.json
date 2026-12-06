@@ -97,5 +97,6 @@
   "zone.mine": "Vous",
   "zone.early": "tôt là-bas",
   "zone.late": "tard là-bas",
-  "hold.agenda": "réservé, en attente de réponse"
+  "hold.agenda": "réservé, en attente de réponse",
+  "proposal.releasing": "Libération dans HEY…"
 }

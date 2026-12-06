@@ -72,7 +72,7 @@ Item {
     var list = weeks[key]
     if (list === undefined) return null
     var from = Date.parse(key + "T00:00:00")
-    return Model.withHolds(Model.visibleEvents(list, calendarOverrides), proposals, from, Model.addDays(from, 7))
+    return Model.withHolds(shown(Model.visibleEvents(list, calendarOverrides)), shownProposals, from, Model.addDays(from, 7))
   }
 
   function pump() {
@@ -128,7 +128,7 @@ Item {
       }
     }
     all.sort(function(a, b) { return a.start - b.start })
-    events = Model.withHolds(Model.visibleEvents(all, calendarOverrides), proposals)
+    events = Model.withHolds(shown(Model.visibleEvents(all, calendarOverrides)), shownProposals)
   }
 
   onCalendarOverridesChanged: rebuild()
@@ -343,7 +343,6 @@ Item {
   signal proposed(string id)
   signal settled(string kind, string id, string summary)
 
-  onProposalsChanged: rebuild()
 
   function saveProposals() {
     proposalsFile.setText(Model.serializeProposals(proposals, recentZones))
@@ -399,62 +398,86 @@ Item {
   }
 
   // Keep one hold: move it to the real calendar under the real title (inviting
-  // someone, if given), then let the others go.
+  // someone, if given) while the others are deleted alongside. The others leave
+  // the view at once; any HEY couldn't delete come back as a proposal of their own.
   function confirmHold(id, index, opts) {
     var p = proposalById(id)
-    if (!p || working || index < 0 || index >= p.holds.length) return false
+    if (!p || working || releasing[p.id] || index < 0 || index >= p.holds.length) return false
     var o = opts || {}
     var eventId = holdEventId(p, index)
     var calendarId = o.calendarId !== undefined && o.calendarId !== null ? o.calendarId : (p.calendarId !== null ? p.calendarId : (calendars.length > 0 ? calendars[0].id : null))
     var kept = p.holds[index]
+    var otherHolds = [], otherIds = []
+    for (var i = 0; i < p.holds.length; i++) if (i !== index) { otherHolds.push(p.holds[i]); otherIds.push(holdEventId(p, i)) }
     working = true
     proposalError = ""
+    proposals = proposals.map(function(q) { return q.id === p.id ? root.withHoldsOf(q, [kept]) : q })
+
+    var pending = 2, editOk = false, failed = []
     var finish = function() {
-      var others = []
-      for (var i = 0; i < p.holds.length; i++) if (i !== index) others.push(root.holdEventId(p, i))
-      root.dropHolds(others, function() {
-        root.working = false
-        root.proposals = root.withoutProposal(p.id)
-        root.saveProposals()
-        root.settled("confirmed", p.id, p.title + "|" + kept.start + "|" + kept.end + "|" + others.length)
-        root.refresh()
-      })
+      if (--pending > 0) return
+      root.working = false
+      var leftovers = otherHolds.filter(function(h, n) { return failed.indexOf(otherIds[n]) >= 0 })
+      if (editOk) {
+        var next = root.withoutProposal(p.id)
+        if (leftovers.length > 0) { var rest = root.withHoldsOf(p, leftovers); rest.id = p.id + "r"; next.push(rest) }
+        root.proposals = next
+        root.settled("confirmed", p.id, p.title + "|" + kept.start + "|" + kept.end + "|" + (otherHolds.length - leftovers.length))
+      } else {
+        root.proposals = root.proposals.map(function(q) { return q.id === p.id ? root.withHoldsOf(q, [kept].concat(leftovers)) : q })
+      }
+      root.saveProposals()
+      root.refresh()
     }
-    if (eventId !== "") {
-      enqueue(Model.confirmCommand({ eventId: eventId, calendarId: calendarId, title: p.title, invite: o.invite }), function(code, out, err) {
-        if (code !== 0) { root.working = false; root.proposalError = Model.failureText(out, err); return }
-        finish()
-      })
-    } else {
+    dropHolds(otherIds, function(f) { failed = f; finish() })
+    var cmd = eventId !== ""
+      ? Model.confirmCommand({ eventId: eventId, calendarId: calendarId, title: p.title, invite: o.invite })
       // The hold was never found in HEY: make the real event instead.
-      enqueue(Model.addEventCommand({ title: p.title, start: kept.start, end: kept.end, calendarId: calendarId, timeZone: timeZone, invite: o.invite }), function(code, out, err) {
-        if (code !== 0) { root.working = false; root.proposalError = Model.failureText(out, err); return }
-        finish()
-      })
-    }
+      : Model.addEventCommand({ title: p.title, start: kept.start, end: kept.end, calendarId: calendarId, timeZone: timeZone, invite: o.invite })
+    enqueue(cmd, function(code, out, err) {
+      editOk = code === 0
+      if (!editOk) root.proposalError = Model.failureText(out, err)
+      finish()
+    })
     return true
   }
 
-  // Let every hold of a proposal go.
+  function withHoldsOf(p, holds) {
+    var copy = {}
+    for (var k in p) copy[k] = p[k]
+    copy.holds = holds
+    return copy
+  }
+
+  // Let every hold of a proposal go. It leaves the view at once; the deletes
+  // run side by side, and any HEY refused come back as the proposal.
   function releaseProposal(id) {
     var p = proposalById(id)
-    if (!p || working) return false
-    working = true
-    proposalError = ""
+    if (!p || releasing[p.id]) return false
     var ids = []
     for (var i = 0; i < p.holds.length; i++) ids.push(holdEventId(p, i))
-    dropHolds(ids, function() {
-      root.working = false
-      root.proposals = root.withoutProposal(p.id)
+    var mark = {}
+    for (var k in releasing) mark[k] = true
+    mark[p.id] = true
+    releasing = mark
+    proposalError = ""
+    dropHolds(ids, function(failed) {
+      var left = {}
+      for (var k in root.releasing) if (k !== p.id) left[k] = true
+      root.releasing = left
+      var leftovers = p.holds.filter(function(h, n) { return failed.indexOf(ids[n]) >= 0 })
+      root.proposals = leftovers.length === 0 ? root.withoutProposal(p.id)
+        : root.proposals.map(function(q) { return q.id === p.id ? root.withHoldsOf(q, leftovers) : q })
       root.saveProposals()
-      root.settled("released", p.id, p.title + "|" + p.holds.length)
+      root.settled("released", p.id, p.title + "|" + (p.holds.length - leftovers.length))
       root.refresh()
     })
     return true
   }
 
-  // Delete holds; one already gone from HEY is no reason to stop. One we can
-  // see on a calendar other than Maybe was confirmed in HEY: never delete it.
+  // Delete holds side by side; done(failedIds). One already gone from HEY is no
+  // reason to complain. One we can see on a calendar other than Maybe was
+  // confirmed in HEY: never delete it. Deleted ones leave the view at once.
   function dropHolds(ids, done) {
     var kinds = {}
     for (var k in weeks) {
@@ -462,13 +485,60 @@ Item {
       for (var i = 0; i < wk.length; i++) kinds[wk[i].eventId] = wk[i].calendarKind
     }
     var list = ids.filter(function(x) { return Model.validEventId(x) && (kinds[x] === undefined || kinds[x] === "maybe") })
-    if (list.length === 0) { done(); return }
-    list.forEach(function(eventId, n) {
-      root.enqueue(Model.deleteCommand(eventId), function(code, out, err) {
-        if (code !== 0 && !/not.?found|404/i.test(out + err)) root.proposalError = Model.failureText(out, err)
-        if (n === list.length - 1) done()
+    if (list.length === 0) { done([]); return }
+    setGone(list, true)
+    var left = list.length, failed = []
+    list.forEach(function(eventId) {
+      root.runAlongside(Model.deleteCommand(eventId), function(code, out, err) {
+        if (code !== 0 && !/not.?found|404/i.test(out + err)) { failed.push(eventId); root.proposalError = Model.failureText(out, err) }
+        if (--left > 0) return
+        root.setGone(failed, false)
+        done(failed)
       })
     })
+  }
+
+  // HEY ids being (or already) deleted: hidden from every view.
+  property var goneIds: ({})
+  property var releasing: ({})         // proposal id -> true while its holds are deleted
+  readonly property bool releasingNow: Object.keys(releasing).length > 0
+  readonly property var shownProposals: proposals.filter(function(p) { return !root.releasing[p.id] })
+  onShownProposalsChanged: rebuild()
+  onGoneIdsChanged: rebuild()
+
+  function setGone(ids, gone) {
+    if (ids.length === 0) return
+    var next = {}
+    for (var k in goneIds) next[k] = true
+    for (var i = 0; i < ids.length; i++) { if (gone) next[ids[i]] = true; else delete next[ids[i]] }
+    goneIds = next
+  }
+
+  function shown(list) {
+    return list.filter(function(e) { return !(e.eventId && root.goneIds[e.eventId]) })
+  }
+
+  // A hey command in its own process, beside the queue (deletes are slow: hey
+  // looks the event up across two years first).
+  function runAlongside(cmd, done) {
+    var proc = alongside.createObject(root, { command: cmd })
+    proc.doneWith.connect(function(code, out, err) {
+      try { done(code, out, err) } catch (e) { console.warn("rodrigo.hey-calendar: " + e) }
+      Qt.callLater(function() { proc.destroy() })
+    })
+    proc.running = true
+  }
+
+  Component {
+    id: alongside
+    Process {
+      id: proc
+      signal doneWith(int code, string out, string err)
+      running: false
+      stdout: StdioCollector { id: procOut; waitForEnd: true }
+      stderr: StdioCollector { id: procErr; waitForEnd: true }
+      onExited: function(exitCode) { proc.doneWith(exitCode, String(procOut.text || ""), String(procErr.text || "")) }
+    }
   }
 
   function setExpiry(id, expiry) {
@@ -490,7 +560,7 @@ Item {
   function checkExpiry() {
     if (!proposalsLoaded || working) return
     for (var i = 0; i < proposals.length; i++) {
-      if (Model.proposalExpired(proposals[i], Date.now())) { releaseProposal(proposals[i].id); return }
+      if (!releasing[proposals[i].id] && Model.proposalExpired(proposals[i], Date.now())) releaseProposal(proposals[i].id)
     }
   }
 

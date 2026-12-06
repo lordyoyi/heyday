@@ -417,7 +417,7 @@ BarWidget {
   readonly property string ownZone: service && service.timeZone ? service.timeZone : ""
   readonly property var otherInfo: otherZone !== "" && service ? service.zoneInfo[otherZone] : null
   readonly property var proposal: {
-    var list = service ? service.proposals : []
+    var list = service ? service.shownProposals : []
     for (var i = 0; i < list.length; i++) if (list[i].id === proposalId) return list[i]
     return null
   }
@@ -628,7 +628,7 @@ BarWidget {
 
   // P: step through the proposals waiting for an answer.
   function nextProposal() {
-    var list = service ? service.proposals : []
+    var list = service ? service.shownProposals : []
     if (list.length === 0) return
     var at = -1
     for (var i = 0; i < list.length; i++) if (list[i].id === proposalId) at = i

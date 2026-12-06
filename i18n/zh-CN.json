@@ -91,5 +91,6 @@
   "zone.mine": "你",
   "zone.early": "当地较早",
   "zone.late": "当地较晚",
-  "hold.agenda": "已保留，等待回复"
+  "hold.agenda": "已保留，等待回复",
+  "proposal.releasing": "正在 HEY 中释放…"
 }

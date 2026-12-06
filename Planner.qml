@@ -19,7 +19,7 @@ Rectangle {
   readonly property var picks: widget ? widget.picks : []
   readonly property var ev: widget ? widget.selectedEvent : null
   readonly property string stage: proposal ? "proposal" : (ev ? "event" : (picks.length > 0 ? "picks" : "idle"))
-  readonly property var proposals: service ? service.proposals : []
+  readonly property var proposals: service ? service.shownProposals : []
   readonly property var calendars: service ? service.calendars : []
   readonly property bool busy: !!service && (service.working || service.creating)
   readonly property string zone: widget ? widget.otherZone : ""
@@ -227,7 +227,7 @@ Rectangle {
           text: panel.t("proposal.release")
           bordered: true
           opacity: panel.busy ? 0.5 : 1
-          onClicked: if (!panel.busy) panel.service.releaseProposal(panel.proposal.id)
+          onClicked: if (!panel.busy) { panel.service.releaseProposal(panel.proposal.id); panel.widget.proposalId = "" }
         }
       }
     }
@@ -465,6 +465,7 @@ Rectangle {
         var s = panel.service
         if (!s) return ""
         if (s.working) return panel.t("proposal.working")
+        if (s.releasingNow) return panel.t("proposal.releasing")
         if (s.creating) return panel.t("compose.creating")
         if (s.proposalError !== "") return s.proposalError
         if (s.createError !== "") return s.createError

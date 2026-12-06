@@ -59,7 +59,7 @@ Column {
 
   function t(key) { return strings ? strings.t(key) : key }
   function proposalOf(e) {
-    var list = service ? service.proposals : []
+    var list = service ? service.shownProposals : []
     for (var i = 0; i < list.length; i++) if (list[i].id === e.proposalId) return list[i]
     return null
   }

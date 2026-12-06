@@ -97,5 +97,6 @@
   "zone.mine": "Você",
   "zone.early": "cedo lá",
   "zone.late": "tarde lá",
-  "hold.agenda": "reservado, aguardando resposta"
+  "hold.agenda": "reservado, aguardando resposta",
+  "proposal.releasing": "Liberando no HEY…"
 }

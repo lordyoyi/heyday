@@ -91,5 +91,6 @@
   "zone.mine": "自分",
   "zone.early": "現地は早朝",
   "zone.late": "現地は夜",
-  "hold.agenda": "仮押さえ・返事待ち"
+  "hold.agenda": "仮押さえ・返事待ち",
+  "proposal.releasing": "HEYで解放中…"
 }

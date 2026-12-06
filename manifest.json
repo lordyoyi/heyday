@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "rodrigo.hey-calendar",
   "name": "HEY Calendar",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "author": "rodrigo",
   "license": "MIT",
   "description": "Your next HEY Calendar appointment in the bar, today's agenda and the week at a glance, through the HEY CLI.",
