@@ -30,10 +30,16 @@
   "week.thisWeek": "今週",
   "week.meetingHours": "会議時間 %1–%2",
   "week.free": "空き",
-  "week.pick": "予定をクリックすると詳細が表示されます。",
+  "week.pick": "予定をクリックすると詳細、空き時間をクリックするとブロックできます。",
   "duration.min": "%1分",
   "duration.h": "%1時間",
   "duration.hm": "%1時間%2分",
   "conflict.with": "%1と重複",
-  "next.after": "次: %1"
+  "next.after": "次: %1",
+  "compose.title": "タイトル",
+  "compose.create": "作成",
+  "compose.block": "ブロック",
+  "compose.blockTitle": "予定あり",
+  "compose.cancel": "キャンセル",
+  "compose.creating": "HEYに作成中…"
 }

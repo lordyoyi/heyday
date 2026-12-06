@@ -142,7 +142,7 @@ BarWidget {
   property string mode: "agenda"
   function close() { popupOpen = false }
   function toggle() {
-    if (!popupOpen) { mode = "agenda"; weekOffset = 0; selectedId = "" }
+    if (!popupOpen) { mode = "agenda"; weekOffset = 0; selectedId = ""; draft = null; typing = false }
     popupOpen = !popupOpen
   }
 
@@ -169,9 +169,84 @@ BarWidget {
     function refresh(): void { root.refresh() }
     // Screenshots and demos: pretend it is this local time ("2026-12-07T12:20"); "" goes back to now.
     function step(dir: int): void { root.step(dir) }
+    function cycle(): void { root.cycle() }
+    // Open the composer on a span ("2026-12-15T10:00", 60), as a click on free time does.
+    function compose(when: string, minutes: int): void {
+      var ms = Date.parse(when)
+      if (isFinite(ms) && minutes > 0) root.compose(ms, ms + minutes * Model.MINUTE)
+    }
+    function join(): void { root.joinNow() }
+    // Try the start-of-meeting glow.
+    function glow(): void { root.startGlow(root.current) }
     function preview(when: string): void {
       var ms = when === "" ? 0 : Date.parse(when)
       root.previewNowMs = isFinite(ms) ? ms : 0
+    }
+  }
+
+  // The last ten minutes before a start, as a line under the title that fills up.
+  property double tickMs: Date.now()
+  Timer {
+    interval: 5000; repeat: true
+    running: root.shownKind === "soon" || root.shownKind === "next"
+    onTriggered: root.tickMs = Date.now()
+  }
+  readonly property real countdown: current && (shownKind === "soon" || shownKind === "next")
+    ? Model.countdownFill(current.start, previewNowMs > 0 ? previewNowMs : Math.max(tickMs, nowMs), 10) : -1
+
+  // When a meeting starts: a glow along the whole bar, in its calendar's color, for a few seconds.
+  readonly property bool glowEnabled: setting("startGlow", true) !== false
+  property string glowedId: ""
+  property color glowColor: accent
+  readonly property var startingEvent: {
+    var e = info.event
+    if (!e || e.allDay || (info.kind !== "join" && info.kind !== "now")) return null
+    var since = nowMs - e.start
+    return since >= 0 && since < 3 * Model.MINUTE ? e : null
+  }
+  onStartingEventChanged: {
+    if (!startingEvent || !glowEnabled || startingEvent.id === glowedId) return
+    glowedId = startingEvent.id
+    startGlow(startingEvent)
+  }
+  function startGlow(event) {
+    glowColor = event ? colorFor(event) : accent
+    glowAnim.restart()
+  }
+
+  Item {
+    id: glow
+    readonly property var win: root.QsWindow.window
+    parent: win ? win.contentItem : root
+    z: 1000
+    width: parent ? parent.width : 0
+    height: parent ? parent.height : 0
+    opacity: 0
+    visible: opacity > 0
+    readonly property bool atBottom: !!root.bar && root.bar.position === "bottom"
+    Rectangle {
+      anchors.fill: parent
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: glow.atBottom ? Qt.rgba(root.glowColor.r, root.glowColor.g, root.glowColor.b, 0.45) : "transparent" }
+        GradientStop { position: 1.0; color: glow.atBottom ? "transparent" : Qt.rgba(root.glowColor.r, root.glowColor.g, root.glowColor.b, 0.45) }
+      }
+    }
+    Rectangle {
+      width: parent.width
+      height: Math.max(2, Style.space(2))
+      y: glow.atBottom ? 0 : parent.height - height
+      color: root.glowColor
+    }
+    SequentialAnimation {
+      id: glowAnim
+      NumberAnimation { target: glow; property: "opacity"; to: 1; duration: Style.duration(260); easing.type: Easing.OutCubic }
+      SequentialAnimation {
+        loops: 2
+        NumberAnimation { target: glow; property: "opacity"; to: 0.35; duration: Style.duration(800); easing.type: Easing.InOutSine }
+        NumberAnimation { target: glow; property: "opacity"; to: 1; duration: Style.duration(800); easing.type: Easing.InOutSine }
+      }
+      PauseAnimation { duration: 2500 }
+      NumberAnimation { target: glow; property: "opacity"; to: 0; duration: Style.duration(400); easing.type: Easing.OutCubic }
     }
   }
 
@@ -191,6 +266,18 @@ BarWidget {
     color: root.joinState ? root.accent : (root.soonState ? root.alpha(root.accent, 0.28)
       : (root.shownKind === "peek" ? root.alpha(root.barFg, 0.10) : "transparent"))
     Behavior on color { ColorAnimation { duration: Style.duration(180) } }
+
+    Rectangle {
+      visible: root.countdown >= 0 && !root.vertical
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: Math.max(1, Style.space(1.5))
+      x: Style.space(8)
+      width: (parent.width - Style.space(16)) * Math.max(0, root.countdown)
+      height: Math.max(2, Style.space(2))
+      radius: height / 2
+      color: root.current ? root.colorFor(root.current) : root.accent
+      Behavior on width { NumberAnimation { duration: Style.duration(600); easing.type: Easing.OutCubic } }
+    }
 
     Row {
       id: barRow
@@ -305,29 +392,139 @@ BarWidget {
   onViewedWeekKeyChanged: if (mode === "week" && service) service.viewWeek(viewedWeekKey)
   onModeChanged: if (mode === "week" && service) service.viewWeek(viewedWeekKey)
 
-  PopupCard {
+  // A draft event picked in the week (a click or a drag on free time), being composed.
+  property var draft: null
+  property bool typing: false
+  function compose(start, end) {
+    if (!popupOpen) toggle()
+    weekOffset = Math.round((Model.weekStart(start) - Model.weekStart(nowMs)) / (7 * Model.DAY))
+    selectedId = ""
+    draft = { start: start, end: end }
+    mode = "week"
+  }
+  onSelectedIdChanged: if (selectedId !== "") draft = null
+  Connections {
+    target: root.service
+    function onCreated() { root.draft = null; root.typing = false }
+  }
+
+  // ---- the keyboard ----
+  // Events the arrows step through: today and tomorrow in the agenda, the week in the week.
+  readonly property var navList: {
+    if (mode === "week") return weekView.list.filter(function(e) { return !e.allDay }).sort(function(a, b) { return a.start - b.start })
+    var today = Model.dayStart(nowMs), out = [], seen = {}
+    var days = [today, Model.addDays(today, 1)]
+    for (var d = 0; d < days.length; d++) {
+      var list = Model.eventsOnDay(events, days[d])
+      for (var i = 0; i < list.length; i++) if (!seen[list[i].id]) { seen[list[i].id] = true; out.push(list[i]) }
+    }
+    return out
+  }
+  function findEvent(id) {
+    if (id === "") return null
+    var lists = [navList, events, weekView.list]
+    for (var l = 0; l < lists.length; l++) for (var i = 0; i < lists[l].length; i++) if (lists[l][i].id === id) return lists[l][i]
+    return null
+  }
+  readonly property var selectedEvent: findEvent(selectedId)
+
+  function moveSelection(dx, dy) {
+    if (dx !== 0 && mode === "week") { weekOffset += dx; selectedId = ""; return }
+    if (dy === 0) return
+    var list = navList
+    if (list.length === 0) return
+    var at = -1
+    for (var i = 0; i < list.length; i++) if (list[i].id === selectedId) at = i
+    if (at < 0) {
+      // Start from what's on or next, the way the bar does.
+      at = list.length - 1
+      for (var j = 0; j < list.length; j++) if (list[j].end > nowMs) { at = j; break }
+    } else at = Math.max(0, Math.min(list.length - 1, at + dy))
+    selectedId = list[at].id
+  }
+
+  function activateSelection() {
+    if (!selectedEvent || !service) return
+    service.openInHey(selectedEvent)
+    close()
+  }
+
+  function copyEvent(e) {
+    if (!e) return
+    var when = weekday(e.start, false) + " " + monthDay(e.start) + " · " + (e.allDay ? strings.t("allDay") : span(e.start, e.end))
+    Quickshell.clipboardText = e.title + "\n" + when + (e.joinUrl ? "\n" + e.joinUrl : (e.location ? "\n" + e.location : ""))
+  }
+
+  // The meeting to join now: the one on or starting soon, else the next one with a link within the hour.
+  function joinable() {
+    if (info.event && info.event.joinUrl && (info.kind === "join" || info.kind === "now" || info.kind === "soon")) return info.event
+    for (var i = 0; i < coming.length; i++) {
+      var e = coming[i]
+      if (e.joinUrl && e.start - nowMs <= Model.HOUR) return e
+    }
+    return null
+  }
+  function joinNow() {
+    var e = joinable()
+    if (e && service) { service.join(e); close(); return }
+    open()
+  }
+
+  function letter(t) {
+    var k = t.toLowerCase()
+    if (k === "u") {
+      if (selectedEvent && selectedEvent.joinUrl && service) { service.join(selectedEvent); close() }
+      else joinNow()
+    } else if (k === "w") mode = mode === "week" ? "agenda" : "week"
+    else if (k === "t") { weekOffset = 0; selectedId = "" }
+    else if (k === "c") copyEvent(selectedEvent)
+    else if (k === "r") refresh()
+  }
+
+  // Super+Alt+C: agenda, then the week, then closed.
+  function cycle() {
+    if (!popupOpen) { toggle(); return }
+    if (mode === "agenda") mode = "week"
+    else close()
+  }
+
+  KeyboardPanel {
     id: popup
     anchorItem: root
     bar: root.bar
     owner: root
     open: root.popupOpen
+    centerOnBar: false
+    focusTarget: keys
     contentWidth: root.mode === "week" ? popup.fittedContentWidth(Style.space(1080)) : popup.fittedContentWidth(Style.space(440))
-    contentHeight: popup.fittedContentHeight(root.mode === "week" ? weekView.implicitHeight : agendaView.implicitHeight)
+    contentHeight: popup.fittedContentHeight(keys.implicitHeight)
 
-    AgendaView {
-      id: agendaView
-      visible: root.mode === "agenda"
+    PanelKeyCatcher {
+      id: keys
       width: parent.width
-      widget: root
-      strings: strings
-    }
+      height: implicitHeight
+      implicitHeight: root.mode === "week" ? weekView.implicitHeight : agendaView.implicitHeight
+      blocked: root.typing
+      onMoveRequested: function(dx, dy) { root.moveSelection(dx, dy) }
+      onActivateRequested: root.activateSelection()
+      onCloseRequested: root.close()
+      onTextKey: function(t) { root.letter(t) }
 
-    WeekView {
-      id: weekView
-      visible: root.mode === "week"
-      width: parent.width
-      widget: root
-      strings: strings
+      AgendaView {
+        id: agendaView
+        visible: root.mode === "agenda"
+        width: parent.width
+        widget: root
+        strings: strings
+      }
+
+      WeekView {
+        id: weekView
+        visible: root.mode === "week"
+        width: parent.width
+        widget: root
+        strings: strings
+      }
     }
   }
 }

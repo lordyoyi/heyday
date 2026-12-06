@@ -6,6 +6,9 @@ A bar widget for [Omarchy](https://omarchy.org) that shows your HEY Calendar:
 - **Scroll over it** to step through what's coming (it snaps back after a few seconds); click while stepping to open that event in the week view.
 - **Agenda card** (click the widget): a header with today's date and how full the day is, the day as a strip, then today and tomorrow with free gaps inside your meeting hours, a line where "now" is, and Join buttons for meeting links. Each event says whether it is online or in person; an empty day still says so, with what comes next underneath.
 - **Week view** (Week button): seven columns, meeting hours shaded, all-day and overnight events in a strip on top, free hours per day, details of the event you click.
+- **Before a meeting:** in the last ten minutes a line under the title fills up in the calendar's color; when it starts, the whole bar glows for a few seconds (setting `startGlow`).
+- **Make events:** click free time in the agenda, or click or drag in the week; block it in one click or give it a title and create it in HEY (only calendars HEY lets you write to are offered).
+- **Keyboard:** Esc closes; arrows or j/k pick an event, Enter opens it in HEY, u joins, w switches agenda/week, ←/→ change week, t goes back to today, c copies the event.
 - **Clashes:** confirmed events that overlap are marked in the card and the week (day-long holds and "maybe" events don't count).
 
 It reads HEY through the [HEY CLI](https://github.com/basecamp/hey-cli) (`hey event week --json`) and stays current with `hey watch`. Calendar colors come from HEY's color names, mapped onto the current Omarchy theme.
@@ -23,7 +26,8 @@ Requires `hey` signed in (`hey auth login`).
 ## Use
 
 - Left click: agenda (or join, when a meeting with a link is starting). Right click: agenda. Middle click: refresh.
-- `omarchy-shell rodrigo.hey-calendar toggle|open|week|close|refresh`, `step 1|-1` (what the scroll wheel does)
+- `omarchy-shell rodrigo.hey-calendar toggle|open|week|close|refresh`, `step 1|-1` (what the scroll wheel does), `cycle` (agenda → week → closed), `join` (the meeting that's on or next), `glow`, `compose 2026-12-15T10:00 60`
+- Suggested keys (Hyprland `bindings.lua`): `o.bind("SUPER + ALT + C", "HEY Calendar", "omarchy-shell rodrigo.hey-calendar cycle")` and `o.bind("SUPER + ALT + J", "Join meeting", "omarchy-shell rodrigo.hey-calendar join")`
 - `omarchy-shell rodrigo.hey-calendar preview 2026-12-07T12:20` pretends it is that time (for screenshots); `preview ""` goes back.
 
 ## Settings
@@ -55,6 +59,4 @@ TZ=America/Santiago node --test tests/
 ## Roadmap
 
 - Coordinate mode: pick free slots in the week view and copy them as text, in a chosen time zone.
-- A notification a few minutes before each meeting, with a Join action.
-- Keyboard navigation in the card.
 - Other calendar sources besides HEY.

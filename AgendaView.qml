@@ -276,7 +276,12 @@ Column {
       width: parent ? parent.width : 0
       height: Math.max(Style.space(40), body.implicitHeight + Style.space(12))
       radius: Math.max(3, Style.cornerRadius)
-      color: hover.hovered ? Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.08) : (row && row.current ? Qt.rgba(view.accent.r, view.accent.g, view.accent.b, 0.14) : "transparent")
+      readonly property bool picked: !!ev && !!view.widget && view.widget.selectedId === ev.id
+      color: picked ? Qt.rgba(view.accent.r, view.accent.g, view.accent.b, 0.24)
+        : hover.hovered ? Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.08)
+        : (row && row.current ? Qt.rgba(view.accent.r, view.accent.g, view.accent.b, 0.14) : "transparent")
+      border.width: picked ? 1 : 0
+      border.color: view.accent
       opacity: row && row.past ? 0.55 : 1
 
       HoverHandler { id: hover }
@@ -373,6 +378,14 @@ Column {
       readonly property var row: parent ? parent.row : null
       width: parent ? parent.width : 0
       height: gapText.implicitHeight + Style.space(8)
+      // Click free time to block it or make an event there.
+      HoverHandler { id: gapHover; cursorShape: Qt.PointingHandCursor }
+      TapHandler {
+        onTapped: {
+          var r = parent.row
+          if (r) view.widget.compose(r.start, Math.min(r.end, r.start + Model.HOUR))
+        }
+      }
       Rectangle {
         anchors.left: parent.left; anchors.leftMargin: Style.space(8)
         anchors.right: gapText.left; anchors.rightMargin: Style.space(8)
@@ -382,9 +395,9 @@ Column {
       PlainText {
         id: gapText
         anchors.centerIn: parent
-        color: view.dim
+        color: gapHover.hovered ? view.accent : view.dim
         font.pixelSize: Style.font.caption
-        text: parent.row ? view.strings.t("free").arg(view.widget.time(parent.row.start) + "–" + view.widget.time(parent.row.end)).arg(view.widget.dur(parent.row.minutes)) : ""
+        text: parent.row ? (gapHover.hovered ? "\u{F00F3}  " : "") + view.strings.t("free").arg(view.widget.time(parent.row.start) + "–" + view.widget.time(parent.row.end)).arg(view.widget.dur(parent.row.minutes)) : ""
       }
       Rectangle {
         anchors.left: gapText.right; anchors.leftMargin: Style.space(8)

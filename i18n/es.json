@@ -31,10 +31,16 @@
   "week.thisWeek": "Esta semana",
   "week.meetingHours": "horario de reuniones %1–%2",
   "week.free": "libre",
-  "week.pick": "Haz clic en una cita para ver el detalle.",
+  "week.pick": "Haz clic en una cita para ver el detalle, o en un espacio libre para bloquearlo.",
   "duration.min": "%1 min",
   "duration.h": "%1 h",
   "duration.hm": "%1 h %2 min",
   "conflict.with": "se cruza con %1",
-  "next.after": "lo próximo: %1"
+  "next.after": "lo próximo: %1",
+  "compose.title": "Título",
+  "compose.create": "Crear",
+  "compose.block": "Bloquear",
+  "compose.blockTitle": "Bloqueo",
+  "compose.cancel": "Cancelar",
+  "compose.creating": "Creando en HEY…"
 }

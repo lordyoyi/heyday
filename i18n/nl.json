@@ -31,10 +31,16 @@
   "week.thisWeek": "Deze week",
   "week.meetingHours": "vergaderuren %1–%2",
   "week.free": "vrij",
-  "week.pick": "Klik op een afspraak voor de details.",
+  "week.pick": "Klik op een afspraak voor de details, of op vrije tijd om die te blokkeren.",
   "duration.min": "%1 min",
   "duration.h": "%1 u",
   "duration.hm": "%1 u %2 min",
   "conflict.with": "overlapt met %1",
-  "next.after": "hierna: %1"
+  "next.after": "hierna: %1",
+  "compose.title": "Titel",
+  "compose.create": "Maken",
+  "compose.block": "Blokkeren",
+  "compose.blockTitle": "Bezet",
+  "compose.cancel": "Annuleren",
+  "compose.creating": "Wordt aangemaakt in HEY…"
 }

@@ -250,3 +250,41 @@ test("nextEventAfter and upcoming", () => {
   assert.equal(M.nextEventAfter(ev, local(2026, 12, 7, 12, 30)).title, "Later")
   assert.deepEqual(M.upcoming(ev, local(2026, 12, 7, 12, 30)).map(e => e.title), ["Now", "Later"])
 })
+
+test("writableCalendars keeps owned ordinary calendars only", () => {
+  const text = JSON.stringify({ data: [
+    { id: 1, name: null, kind: "normal", personal: true },
+    { id: 2, name: "Maybe", kind: "maybe", owned: true },
+    { id: 3, name: "Rojo", kind: "normal", owned: true, color: "red" },
+    { id: 4, name: "Gmail", kind: "normal", owned: true, external: true },
+    { id: 5, name: "<b>FEN</b>", kind: "normal", owned: true }
+  ] })
+  assert.deepEqual(M.writableCalendars(text).map(c => c.id), [3, 5])
+  assert.deepEqual(M.writableCalendars("nope"), [])
+})
+
+test("addEventCommand builds a safe argv", () => {
+  const cmd = M.addEventCommand({ title: "  -rf\nBloqueo ", start: local(2026, 12, 15, 10), end: local(2026, 12, 15, 11, 30), calendarId: 3, timeZone: "America/Santiago" })
+  assert.deepEqual(cmd.slice(5), ["hey", "event", "add", "--title", "-rf Bloqueo", "--starts-on", "2026-12-15", "--start-time", "10:00", "--end-time", "11:30", "--calendar", "3", "--time-zone", "America/Santiago", "--json"])
+  assert.equal(M.addEventCommand({ title: "", start: 1, end: 2 }), null)
+  assert.equal(M.addEventCommand({ title: "x", start: 5, end: 2 }), null)
+  const bad = M.addEventCommand({ title: "x", start: local(2026, 12, 15, 10), end: local(2026, 12, 15, 11), timeZone: "; rm -rf /" })
+  assert.ok(!bad.includes("--time-zone"))
+  const night = M.addEventCommand({ title: "x", start: local(2026, 12, 15, 23), end: local(2026, 12, 16, 1) })
+  assert.ok(night.includes("--ends-on"))
+})
+
+test("draftAt snaps and stops at the next event", () => {
+  const ev = M.parseWeek(week([raw("Next", local(2026, 12, 15, 11, 30), local(2026, 12, 15, 12))])).events
+  const d = M.draftAt(ev, local(2026, 12, 15, 10, 47))
+  assert.equal(M.hm(d.start), "10:30"); assert.equal(M.hm(d.end), "11:30")
+  const e = M.draftAt(ev, local(2026, 12, 15, 11, 10))
+  assert.equal(M.hm(e.start), "11:00"); assert.equal(M.hm(e.end), "11:30")
+})
+
+test("countdownFill runs over the last ten minutes", () => {
+  const start = local(2026, 12, 7, 12, 30)
+  assert.equal(M.countdownFill(start, local(2026, 12, 7, 12, 10)), -1)
+  assert.equal(M.countdownFill(start, local(2026, 12, 7, 12, 25)), 0.5)
+  assert.equal(M.countdownFill(start, start), -1)
+})

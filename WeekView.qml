@@ -222,6 +222,42 @@ Column {
       }
     }
 
+    // Free time: click for an hour from there, or drag to pick the span; the composer opens below.
+    MouseArea {
+      id: picker
+      x: view.gutter
+      width: grid.width - view.gutter
+      height: grid.height
+      cursorShape: Qt.CrossCursor
+      property double pressMs: 0
+      property bool dragging: false
+      property int pressDay: 0
+      function msAt(mx, my, day) {
+        var minutes = view.range.first * 60 + Math.max(0, Math.min(grid.height, my)) / view.hourH * 60
+        return view.dayMs(day) + minutes * Model.MINUTE
+      }
+      onPressed: function(mouse) {
+        pressDay = Math.max(0, Math.min(6, Math.floor(mouse.x / view.colW)))
+        pressMs = msAt(mouse.x, mouse.y, pressDay)
+        dragging = false
+      }
+      onPositionChanged: function(mouse) {
+        if (!pressed) return
+        var ms = msAt(mouse.x, mouse.y, pressDay)
+        if (!dragging && Math.abs(ms - pressMs) < 15 * Model.MINUTE) return
+        dragging = true
+        var a = Model.snap(Math.min(ms, pressMs), 30)
+        var b = Model.snap(Math.max(ms, pressMs), 30) + 30 * Model.MINUTE
+        view.widget.selectedId = ""
+        view.widget.draft = { start: a, end: b }
+      }
+      onReleased: function(mouse) {
+        if (dragging) { dragging = false; return }
+        var d = Model.draftAt(Model.eventsOnDay(view.list, view.dayMs(pressDay)), pressMs)
+        view.widget.compose(d.start, d.end)
+      }
+    }
+
     // Events.
     Repeater {
       model: view.blocks
@@ -279,6 +315,29 @@ Column {
       }
     }
 
+    // The draft.
+    Rectangle {
+      readonly property var d: view.widget ? view.widget.draft : null
+      readonly property int day: d ? Math.round((Model.dayStart(d.start) - view.weekMs) / Model.DAY) : -1
+      visible: !!d && day >= 0 && day < 7
+      x: view.gutter + day * view.colW + Style.space(2)
+      y: d ? ((d.start - view.dayMs(Math.max(0, day))) / Model.HOUR - view.range.first) * view.hourH + 1 : 0
+      width: view.colW - Style.space(4)
+      height: d ? Math.max(Style.space(16), (d.end - d.start) / Model.HOUR * view.hourH - 2) : 0
+      radius: Math.max(3, Style.cornerRadius)
+      color: Qt.rgba(view.accent.r, view.accent.g, view.accent.b, 0.22)
+      border.width: Math.max(1, Style.space(2))
+      border.color: view.accent
+      PlainText {
+        x: Style.space(5); y: Style.space(2)
+        width: parent.width - Style.space(8)
+        elide: Text.ElideRight
+        text: parent.d && view.widget ? view.widget.span(parent.d.start, parent.d.end) : ""
+        font.pixelSize: Style.font.caption
+        font.bold: true
+      }
+    }
+
     // Now.
     Item {
       readonly property int day: Math.round((Model.dayStart(view.nowMs) - view.weekMs) / Model.DAY)
@@ -321,8 +380,27 @@ Column {
 
   // ---- the selected event ----
   Rectangle {
+    visible: !!view.widget && !!view.widget.draft
     width: view.width
-    height: detail.implicitHeight + Style.space(16)
+    height: visible ? composer.implicitHeight + Style.space(20) : 0
+    radius: Math.max(3, Style.cornerRadius)
+    color: Qt.rgba(view.accent.r, view.accent.g, view.accent.b, 0.08)
+    border.width: 1
+    border.color: Qt.rgba(view.accent.r, view.accent.g, view.accent.b, 0.4)
+    Composer {
+      id: composer
+      x: Style.space(10); y: Style.space(10)
+      width: parent.width - Style.space(20)
+      widget: view.widget
+      strings: view.strings
+      visible: parent.visible
+    }
+  }
+
+  Rectangle {
+    visible: !view.widget || !view.widget.draft
+    width: view.width
+    height: visible ? detail.implicitHeight + Style.space(16) : 0
     radius: Math.max(3, Style.cornerRadius)
     color: Qt.rgba(view.fg.r, view.fg.g, view.fg.b, 0.05)
 

@@ -31,10 +31,16 @@
   "week.thisWeek": "This week",
   "week.meetingHours": "meeting hours %1–%2",
   "week.free": "free",
-  "week.pick": "Click an event to see its details.",
+  "week.pick": "Click an event for its details, or free time to block it.",
   "duration.min": "%1 min",
   "duration.h": "%1 h",
   "duration.hm": "%1 h %2 min",
   "conflict.with": "overlaps %1",
-  "next.after": "next: %1"
+  "next.after": "next: %1",
+  "compose.title": "Title",
+  "compose.create": "Create",
+  "compose.block": "Block",
+  "compose.blockTitle": "Busy",
+  "compose.cancel": "Cancel",
+  "compose.creating": "Creating in HEY…"
 }

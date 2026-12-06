@@ -30,10 +30,16 @@
   "week.thisWeek": "本周",
   "week.meetingHours": "会议时间 %1–%2",
   "week.free": "空闲",
-  "week.pick": "点击日程查看详情。",
+  "week.pick": "点击日程查看详情，点击空闲时间可将其占用。",
   "duration.min": "%1 分钟",
   "duration.h": "%1 小时",
   "duration.hm": "%1 小时 %2 分钟",
   "conflict.with": "与 %1 冲突",
-  "next.after": "接下来：%1"
+  "next.after": "接下来：%1",
+  "compose.title": "标题",
+  "compose.create": "创建",
+  "compose.block": "占用",
+  "compose.blockTitle": "忙碌",
+  "compose.cancel": "取消",
+  "compose.creating": "正在 HEY 中创建…"
 }

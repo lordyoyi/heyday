@@ -31,10 +31,16 @@
   "week.thisWeek": "Diese Woche",
   "week.meetingHours": "Meeting-Zeiten %1–%2",
   "week.free": "frei",
-  "week.pick": "Klicke auf einen Termin, um die Details zu sehen.",
+  "week.pick": "Klicke auf einen Termin für Details oder auf freie Zeit, um sie zu blocken.",
   "duration.min": "%1 Min.",
   "duration.h": "%1 Std.",
   "duration.hm": "%1 Std. %2 Min.",
   "conflict.with": "überschneidet sich mit %1",
-  "next.after": "als Nächstes: %1"
+  "next.after": "als Nächstes: %1",
+  "compose.title": "Titel",
+  "compose.create": "Erstellen",
+  "compose.block": "Blocken",
+  "compose.blockTitle": "Blocker",
+  "compose.cancel": "Abbrechen",
+  "compose.creating": "Wird in HEY erstellt…"
 }

@@ -518,6 +518,73 @@ function dayStrip(events, dayMs, hours, nowMs) {
   }
 }
 
+// ---------- making events ----------
+
+// Calendars an event can go on: ordinary, yours, not synced in from outside.
+function writableCalendars(text) {
+  var parsed
+  try { parsed = JSON.parse(String(text || "")) } catch (e) { return [] }
+  var list = parsed && Array.isArray(parsed.data) ? parsed.data : (Array.isArray(parsed) ? parsed : [])
+  var out = []
+  for (var i = 0; i < list.length && out.length < 30; i++) {
+    var c = list[i]
+    if (!c || c.kind !== "normal" || c.owned !== true || c.external === true) continue
+    var name = cleanText(c.name, 60)
+    if (name === "" || !isFinite(Number(c.id))) continue
+    out.push({ id: Number(c.id), name: name, color: str(c.color) })
+  }
+  return out
+}
+
+function validTimeZone(tz) {
+  return typeof tz === "string" && tz.length < 64 && /^[A-Za-z][A-Za-z0-9_+\-]*(\/[A-Za-z0-9_+\-]+){0,2}$/.test(tz)
+}
+
+// A title as typed: one line, no control characters, not too long.
+function cleanTitle(title) {
+  return String(title || "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200)
+}
+
+// argv for `hey event add`; null when something is off. Never goes through a shell.
+function addEventCommand(opts) {
+  var title = cleanTitle(opts && opts.title)
+  var start = Number(opts && opts.start), end = Number(opts && opts.end)
+  if (title === "" || !isFinite(start) || !isFinite(end) || end <= start || end - start > 24 * HOUR) return null
+  var cmd = ["setpriv", "--pdeathsig", "TERM", "timeout", "40", "hey", "event", "add",
+    "--title", title, "--starts-on", dateKey(start), "--start-time", hm(start), "--end-time", hm(end)]
+  if (dateKey(end) !== dateKey(start)) cmd.push("--ends-on", dateKey(end))
+  if (opts.calendarId !== undefined && opts.calendarId !== null && isFinite(Number(opts.calendarId))) cmd.push("--calendar", String(Math.round(Number(opts.calendarId))))
+  if (validTimeZone(opts.timeZone)) cmd.push("--time-zone", opts.timeZone)
+  cmd.push("--json")
+  return cmd
+}
+
+// Round down to a step of `minutes` on the local clock.
+function snap(ms, minutes) {
+  var day = dayStart(ms), step = minutes * MINUTE
+  return day + Math.floor((ms - day) / step) * step
+}
+
+// A draft from a click: an hour from the clicked half hour, cut short by the
+// next confirmed event that day (never under 30 min).
+function draftAt(events, ms) {
+  var start = snap(ms, 30), end = start + HOUR
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    if (e.allDay || e.tentative || e.end - e.start >= 12 * HOUR) continue
+    if (e.start > start && e.start < end) end = e.start
+  }
+  if (end - start < 30 * MINUTE) end = start + 30 * MINUTE
+  return { start: start, end: end }
+}
+
+// 0..1 over the last `minutes` before a start; -1 outside that stretch.
+function countdownFill(startMs, nowMs, minutes) {
+  var left = startMs - nowMs, span = (minutes || 10) * MINUTE
+  if (left <= 0 || left > span) return -1
+  return 1 - left / span
+}
+
 // ---------- the week ----------
 
 // Lays out one day's timed events into side-by-side lanes where they
@@ -694,6 +761,6 @@ if (typeof module !== "undefined") {
     freeMinutes: freeMinutes, busyMinutes: busyMinutes, agendaRows: agendaRows, layoutDay: layoutDay,
     spanningItems: spanningItems, visibleHours: visibleHours, themeSlot: themeSlot, parseColors: parseColors,
     calendarColor: calendarColor, visibleEvents: visibleEvents, weekCommand: weekCommand,
-    watchCommand: watchCommand, watchLine: watchLine, meetingKind: meetingKind, conflicts: conflicts, nextEventAfter: nextEventAfter, upcoming: upcoming, dayStrip: dayStrip, joinLabel: joinLabel, isMeetingDay: isMeetingDay
+    watchCommand: watchCommand, watchLine: watchLine, meetingKind: meetingKind, writableCalendars: writableCalendars, validTimeZone: validTimeZone, cleanTitle: cleanTitle, addEventCommand: addEventCommand, snap: snap, draftAt: draftAt, countdownFill: countdownFill, conflicts: conflicts, nextEventAfter: nextEventAfter, upcoming: upcoming, dayStrip: dayStrip, joinLabel: joinLabel, isMeetingDay: isMeetingDay
   }
 }

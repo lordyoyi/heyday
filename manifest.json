@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "rodrigo.hey-calendar",
   "name": "HEY Calendar",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "rodrigo",
   "license": "MIT",
   "description": "Your next HEY Calendar appointment in the bar, today's agenda and the week at a glance, through the HEY CLI.",
@@ -32,7 +32,8 @@
       "soonMinutes": 15,
       "emoji": "auto",
       "openWith": "app",
-      "timeFormat": "auto"
+      "timeFormat": "auto",
+      "startGlow": true
     },
     "schema": [
       {
@@ -89,6 +90,12 @@
           "12h"
         ],
         "defaultValue": "auto"
+      },
+      {
+        "key": "startGlow",
+        "type": "bool",
+        "label": "Glow along the bar when a meeting starts",
+        "defaultValue": true
       }
     ]
   }

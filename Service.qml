@@ -211,7 +211,11 @@ Item {
     watchRestart.restart()
   }
 
-  onLoadedChanged: if (loaded) startWatch()
+  onLoadedChanged: {
+    if (!loaded) return
+    startWatch()
+    if (!calendarsProcess.running) calendarsProcess.running = true
+  }
   onSignedOutChanged: {
     if (signedOut && watchProcess.running) { _stopping = true; watchProcess.running = false }
     else if (!signedOut && loaded) startWatch()
@@ -256,6 +260,56 @@ Item {
         }
       } catch (e) {}
       root.clock24 = found
+    }
+  }
+
+  // ---- making events ----
+  property var calendars: []          // where an event can go
+  property string timeZone: ""        // the machine's, e.g. America/Santiago
+  property bool creating: false
+  property string createError: ""
+  signal created()
+
+  function addEvent(opts) {
+    if (creating) return false
+    var cmd = Model.addEventCommand({ title: opts.title, start: opts.start, end: opts.end, calendarId: opts.calendarId, timeZone: timeZone })
+    if (!cmd) return false
+    createError = ""
+    creating = true
+    addProcess.command = cmd
+    addProcess.running = true
+    return true
+  }
+
+  Process {
+    id: addProcess
+    running: false
+    command: []
+    stdout: StdioCollector { id: addStdout; waitForEnd: true }
+    stderr: StdioCollector { id: addStderr; waitForEnd: true }
+    onExited: function(exitCode) {
+      root.creating = false
+      if (exitCode === 0) { root.createError = ""; root.created(); root.refresh() }
+      else root.createError = Model.failureText(String(addStdout.text || ""), String(addStderr.text || ""))
+    }
+  }
+
+  Process {
+    id: calendarsProcess
+    running: false
+    command: ["setpriv", "--pdeathsig", "TERM", "timeout", "30", "hey", "calendar", "list", "--json"]
+    stdout: StdioCollector { id: calendarsOut; waitForEnd: true }
+    onExited: function(exitCode) { if (exitCode === 0) root.calendars = Model.writableCalendars(calendarsOut.text) }
+  }
+
+  Process {
+    id: zoneProcess
+    running: true
+    command: ["timedatectl", "show", "-p", "Timezone", "--value"]
+    stdout: StdioCollector { id: zoneOut; waitForEnd: true }
+    onExited: function(exitCode) {
+      var tz = String(zoneOut.text || "").trim()
+      if (exitCode === 0 && Model.validTimeZone(tz)) root.timeZone = tz
     }
   }
 
