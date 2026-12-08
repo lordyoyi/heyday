@@ -117,5 +117,8 @@
   "setup.tooltip": "Heyday: collega HEY per vedere il tuo calendario",
   "demo.exit": "Esci dalla demo",
   "storage.short": "Proposte in pausa",
-  "storage.failed": "Le proposte sono in pausa: %1 deve essere tuo e privato (chmod 700). Heyday ricontrolla da solo."
+  "storage.failed": "Le proposte sono in pausa: %1 deve essere tuo e privato (chmod 700). Heyday ricontrolla da solo.",
+  "proposal.noCalendar": "Nessun calendario in cui tenerla: scegline uno prima.",
+  "proposal.changed": "Quell'orario è cambiato in HEY (confermato, spostato o eliminato lì), quindi non è stato confermato nulla.",
+  "proposal.unreachable": "HEY non ha risposto, quindi non è stato confermato nulla. Riprova."
 }

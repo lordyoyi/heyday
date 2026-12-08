@@ -166,7 +166,7 @@ Rectangle {
               bordered: true
               fontSize: Style.font.caption
               opacity: panel.busy ? 0.5 : 1
-              onClicked: if (!panel.busy) panel.service.confirmHold(panel.proposal.id, index, { invite: inviteField.text.trim() })
+              onClicked: if (!panel.busy) panel.service.confirmHold(panel.proposal.id, index, { invite: inviteField.text.trim(), noCalendarText: panel.t("proposal.noCalendar"), changedText: panel.t("proposal.changed"), unreachableText: panel.t("proposal.unreachable") })
             }
           }
         }

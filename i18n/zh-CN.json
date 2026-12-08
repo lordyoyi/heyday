@@ -111,5 +111,8 @@
   "setup.tooltip": "Heyday：连接 HEY 以查看你的日历",
   "demo.exit": "退出演示",
   "storage.short": "提案已暂停",
-  "storage.failed": "提案已暂停：%1 必须归你所有且为私有（chmod 700）。Heyday 会自动重新检查。"
+  "storage.failed": "提案已暂停：%1 必须归你所有且为私有（chmod 700）。Heyday 会自动重新检查。",
+  "proposal.noCalendar": "没有可保存的日历：请先选择一个。",
+  "proposal.changed": "该时间已在 HEY 中更改（已确认、移动或删除），因此未确认任何内容。",
+  "proposal.unreachable": "HEY 没有响应，因此未确认任何内容。请重试。"
 }

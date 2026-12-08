@@ -117,5 +117,8 @@
   "setup.tooltip": "Heyday : connectez HEY pour voir votre calendrier",
   "demo.exit": "Quitter la démo",
   "storage.short": "Propositions en pause",
-  "storage.failed": "Les propositions sont en pause : %1 doit vous appartenir et être privé (chmod 700). Heyday revérifie tout seul."
+  "storage.failed": "Les propositions sont en pause : %1 doit vous appartenir et être privé (chmod 700). Heyday revérifie tout seul.",
+  "proposal.noCalendar": "Aucun calendrier où la garder : choisissez-en un d'abord.",
+  "proposal.changed": "Ce créneau a changé dans HEY (confirmé, déplacé ou supprimé là-bas), rien n'a donc été confirmé.",
+  "proposal.unreachable": "HEY n'a pas répondu, rien n'a été confirmé. Réessayez."
 }

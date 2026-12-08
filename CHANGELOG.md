@@ -8,6 +8,22 @@
   and a plain folder and file (not a link). Until that holds, nothing is read
   or written and Propose is off; the card says why and how to fix it, and
   Heyday looks again every 30 seconds. (Marketplace review of 0.5.1.)
+- **Confirm checks HEY first.** If the hold was already made a meeting, moved
+  or deleted in HEY, Confirm leaves it alone and says so, instead of
+  overwriting it; nothing is released either. Release, likewise, leaves a hold
+  that was moved to another time.
+- **A step that can't run is a failure.** A slot HEY can't take (zero length,
+  over 24 hours) used to count as done; now it doesn't, so Propose doesn't
+  record a hold that doesn't exist, and Confirm can't release the others on
+  the strength of nothing.
+- **Confirm needs a calendar to put it in**, and says so if there's none. A
+  proposal saved without one no longer comes back as calendar `0`.
+- A hold whose HEY id isn't known is matched by its time *and* its title, so
+  another event at the same time is never taken for it; expiry waits until
+  the weeks are loaded.
+- The calendar list is asked for again if it failed; a real proposal that
+  finishes while the demo is on is still saved.
+- README: the privacy table lists every command Heyday runs.
 - **Setup card.** Without the HEY CLI, or signed out, the card says what's
   needed instead of an empty calendar: a HEY account (link to hey.com), the
   HEY CLI and signing in, with the commands ready to copy. Heyday never runs

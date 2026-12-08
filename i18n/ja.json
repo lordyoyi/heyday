@@ -111,5 +111,8 @@
   "setup.tooltip": "Heyday: カレンダーを見るには HEY に接続してください",
   "demo.exit": "デモを終了",
   "storage.short": "提案は一時停止中",
-  "storage.failed": "提案は一時停止中です：%1 はあなたが所有し、非公開である必要があります（chmod 700）。Heyday が自動で再確認します。"
+  "storage.failed": "提案は一時停止中です：%1 はあなたが所有し、非公開である必要があります（chmod 700）。Heyday が自動で再確認します。",
+  "proposal.noCalendar": "保存先のカレンダーがありません。先に選んでください。",
+  "proposal.changed": "その時間は HEY 側で変更されました（確定・移動・削除済み）。何も確定していません。",
+  "proposal.unreachable": "HEY から応答がないため、何も確定していません。もう一度お試しください。"
 }

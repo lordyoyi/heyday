@@ -219,22 +219,28 @@ In the widget's entry in `~/.config/omarchy/shell.json`:
 ## Privacy, and what it runs
 
 Heyday has no server and makes no network requests of its own. Everything goes
-through the `hey` command on your machine, with your own login:
+through the `hey` command on your machine, with your own login. Every `hey`
+call runs under `setpriv --pdeathsig` (so none outlives the shell), and all
+but the long-lived `hey watch` under `timeout` (so none can hang):
 
 | command | when |
 |---|---|
 | `hey event week --json`, `hey watch` | reading this week and next, and staying current |
 | `hey calendar list --json` | finding where events can go, and your Maybe calendar |
 | `hey event add` | **Book**, **Block**, and the holds of **Propose** |
-| `hey event edit <id> --calendar … --title …` | **Confirm** (moving a hold to your calendar) |
-| `hey event week <date> --json`, then `hey event delete <id>` | releasing holds: each is checked first, and deleted only if HEY still has it on a Maybe calendar; after confirming, only once the confirmation is saved |
+| `hey event week <date> --json`, then `hey event edit <id> --calendar … --title …` | **Confirm**: only if HEY still has it as that hold, at that time, it moves to your calendar |
+| `hey event week <date> --json`, then `hey event delete <id>` | releasing holds: each is checked first, and deleted only if HEY still has it on a Maybe calendar at the time it was held; after confirming, only once the confirmation is saved |
+| `hey auth login`, in a terminal (`omarchy-launch-floating-terminal-with-presentation`) | **Sign in** on the setup card, when you click it |
 | `timedatectl`, `zdump`, `date` | your time zone, and the clocks of other cities |
+| `install -d -m 700`, `find … -exec chmod 600`, `id -u`, `find … -printf` | making the proposals folder private, and checking it is, before it's read or written |
+| `omarchy-launch-webapp`, or your browser | **Open in HEY**, **Join**, hey.com and the setup guide, only when you click |
 
 The list of open proposals is a small JSON file in
 `~/.local/state/io.github.lordyoyi.heyday/`, readable only by you (the folder
 is 0700, the file 0600). Heyday checks that before reading or writing it; if
-the folder isn't yours and private, proposals pause and the card says so. Links (Join, Open in HEY) open
-only when you click them, and text from HEY is always shown as plain text.
+the folder isn't yours and private, proposals pause and the card says so.
+Links (Join, Open in HEY) open only when you click them, and text from HEY is
+always shown as plain text.
 
 ## Languages
 

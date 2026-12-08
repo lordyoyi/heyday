@@ -117,5 +117,8 @@
   "setup.tooltip": "Heyday: HEY verbinden, um deinen Kalender zu sehen",
   "demo.exit": "Demo beenden",
   "storage.short": "Vorschläge pausiert",
-  "storage.failed": "Vorschläge sind pausiert: %1 muss dir gehören und privat sein (chmod 700). Heyday prüft von selbst erneut."
+  "storage.failed": "Vorschläge sind pausiert: %1 muss dir gehören und privat sein (chmod 700). Heyday prüft von selbst erneut.",
+  "proposal.noCalendar": "Kein Kalender zum Eintragen: wähle zuerst einen.",
+  "proposal.changed": "Dieser Termin hat sich in HEY geändert (dort bestätigt, verschoben oder gelöscht), daher wurde nichts bestätigt.",
+  "proposal.unreachable": "HEY hat nicht geantwortet, daher wurde nichts bestätigt. Versuch es noch einmal."
 }

@@ -93,22 +93,87 @@ test("a hold whose HEY id was never learned is not deleted", () => {
   assert.equal(hey.log.length, 0)
 })
 
-test("confirming saves the chosen time before any alternative is released", () => {
-  const hey = fakeHey({ "2026-12-07": [ev(2, "maybe", wed)] })
-  let ok, out
-  M.confirmThenRelease([{ eventId: "2", start: wed }], hey, (a, b) => { ok = a; out = b })
+const H = 3600000
+const keptTue = { eventId: "1", start: tue, end: tue + H }
+
+test("confirming checks the hold in HEY, saves it, and only then releases the others", () => {
+  const hey = fakeHey({ "2026-12-07": [ev(1, "maybe", tue), ev(2, "maybe", wed)] })
+  let ok, out, state
+  M.confirmThenRelease(keptTue, [{ eventId: "2", start: wed, end: wed + H }], hey, (a, b, c) => { ok = a; out = b; state = c })
   assert.equal(ok, true)
+  assert.equal(state, "maybe")
   assert.deepEqual(out, ["deleted"])
-  assert.deepEqual(hey.log, ["confirm", "week 2026-12-07", "delete 2"])
+  assert.deepEqual(hey.log, ["week 2026-12-07", "confirm", "week 2026-12-07", "delete 2"])
 })
 
 test("if the confirmation fails, no alternative is touched", () => {
-  const hey = fakeHey({ "2026-12-07": [ev(2, "maybe", wed)] }, { confirmFails: true })
-  let ok, out
-  M.confirmThenRelease([{ eventId: "2", start: wed }], hey, (a, b) => { ok = a; out = b })
+  const hey = fakeHey({ "2026-12-07": [ev(1, "maybe", tue), ev(2, "maybe", wed)] }, { confirmFails: true })
+  let ok, out, state
+  M.confirmThenRelease(keptTue, [{ eventId: "2", start: wed, end: wed + H }], hey, (a, b, c) => { ok = a; out = b; state = c })
   assert.equal(ok, false)
   assert.equal(out, null)
+  assert.equal(state, "failed")
+  assert.deepEqual(hey.log, ["week 2026-12-07", "confirm"])
+})
+
+test("a hold already confirmed, moved or deleted in HEY is not confirmed again", () => {
+  for (const [week, expected] of [
+    [[ev(1, "normal", tue)], "moved"],              // made a meeting in HEY web
+    [[ev(1, "maybe", tue + H)], "moved"],           // rescheduled there
+    [[], "absent"],                                  // deleted there
+    [1, "unknown"],                                  // HEY didn't answer
+  ]) {
+    const hey = fakeHey({ "2026-12-07": week })
+    let ok, out, state
+    M.confirmThenRelease(keptTue, [{ eventId: "2", start: wed, end: wed + H }], hey, (a, b, c) => { ok = a; out = b; state = c })
+    assert.equal(ok, false)
+    assert.equal(out, null)
+    assert.equal(state, expected)
+    assert.deepEqual(hey.log, ["week 2026-12-07"], "no edit, no delete")
+  }
+})
+
+test("a hold HEY never showed is created on confirm, without a check", () => {
+  const hey = fakeHey({})
+  let ok
+  M.confirmThenRelease({ eventId: "", start: tue, end: tue + H }, [], hey, a => { ok = a })
+  assert.equal(ok, true)
   assert.deepEqual(hey.log, ["confirm"])
+})
+
+test("a hold moved to another time in HEY is not deleted on release", () => {
+  const hey = fakeHey({ "2026-12-07": [ev(1, "maybe", tue + 2 * H)] })
+  let out
+  M.releaseHolds([{ eventId: "1", start: tue, end: tue + H }], hey, r => { out = r })
+  assert.deepEqual(out, ["moved"])
+  assert.equal(hey.log.filter(l => l.startsWith("delete")).length, 0)
+})
+
+test("stored proposals: no calendar stays no calendar; impossible holds are dropped", () => {
+  const text = JSON.stringify({ v: 1, proposals: [
+    { id: "a", title: "A", calendarId: null, holds: [{ eventId: "1", start: tue, end: tue + H }] },
+    { id: "b", title: "B", calendarId: 42, holds: [{ eventId: "2", start: tue, end: tue }, { eventId: "3", start: tue, end: tue + 25 * H }, { eventId: "4", start: wed, end: wed + H }] },
+    { id: "c", title: "C", holds: [{ eventId: "5", start: wed, end: wed - H }] },
+  ] })
+  const got = M.parseProposals(text).proposals
+  assert.equal(got.length, 2)
+  assert.equal(got[0].calendarId, null)
+  assert.equal(got[1].calendarId, 42)
+  assert.deepEqual(got[1].holds.map(h => h.eventId), ["4"])
+})
+
+test("a hold with no known id matches an event only by time and its own title", () => {
+  const p = { id: "p1", title: "Intro call", holdTitle: "Intro call?", holds: [{ eventId: "", start: tue, end: tue + H }] }
+  const mine = { eventId: "9", calendarKind: "maybe", start: tue, end: tue + H, title: "Intro call?" }
+  const other = { eventId: "8", calendarKind: "maybe", start: tue, end: tue + H, title: "Dentist?" }
+  assert.equal(M.holdFor(mine, [p]).index, 0)
+  assert.equal(M.holdFor(other, [p]), null)
+  assert.equal(M.holdFor({ ...mine, calendarKind: "normal" }, [p]), null)
+})
+
+test("a command that can't be built is never run: bad slots give no command", () => {
+  assert.equal(M.addEventCommand({ title: "A", start: tue, end: tue }), null)
+  assert.equal(M.addEventCommand({ title: "A", start: tue, end: tue + 25 * H }), null)
 })
 
 test("the proposals folder and file are made private", () => {

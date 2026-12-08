@@ -660,6 +660,7 @@ function parseProposals(text) {
     for (var j = 0; j < hs.length && holds.length < 12; j++) {
       var h = hs[j]
       if (!h || !isFinite(Number(h.start)) || !isFinite(Number(h.end))) continue
+      if (Number(h.end) <= Number(h.start) || Number(h.end) - Number(h.start) > 24 * HOUR) continue
       holds.push({ eventId: validEventId(h.eventId) ? String(h.eventId) : "", start: Number(h.start), end: Number(h.end) })
     }
     if (holds.length === 0) continue
@@ -670,7 +671,7 @@ function parseProposals(text) {
       created: isFinite(Number(p.created)) ? Number(p.created) : 0,
       expiry: ["never", "3d", "7d"].indexOf(p.expiry) >= 0 ? p.expiry : "never",
       zone: validTimeZone(p.zone) ? p.zone : "",
-      calendarId: isFinite(Number(p.calendarId)) ? Number(p.calendarId) : null,
+      calendarId: p.calendarId !== null && p.calendarId !== undefined && p.calendarId !== "" && isFinite(Number(p.calendarId)) ? Number(p.calendarId) : null,
       holds: holds
     })
   }
@@ -683,6 +684,8 @@ function serializeProposals(proposals, recentZones) {
   return JSON.stringify({ v: 1, proposals: proposals || [], recentZones: recentZones || [] }, null, 2) + "\n"
 }
 
+function sameTitle(a, b) { return cleanTitle(a) !== "" && cleanTitle(a) === cleanTitle(b) }
+
 // Which proposal hold an event is: by its HEY id, or by its time when the id is
 // unknown. Only on a Maybe calendar: a hold moved to a real calendar is a meeting.
 function holdFor(event, proposals) {
@@ -692,7 +695,7 @@ function holdFor(event, proposals) {
     for (var j = 0; j < p.holds.length; j++) {
       var h = p.holds[j]
       if (h.eventId !== "" && h.eventId === event.eventId) return { proposal: p, index: j }
-      if (h.eventId === "" && event.calendarKind === "maybe" && event.start === h.start && event.end === h.end) return { proposal: p, index: j }
+      if (h.eventId === "" && event.start === h.start && event.end === h.end && sameTitle(event.title, p.holdTitle || p.title)) return { proposal: p, index: j }
     }
   }
   return null
@@ -757,7 +760,9 @@ function proposalExpired(p, nowMs) {
 // another calendar now: someone confirmed it in HEY, never delete it), "absent"
 // (not in that week any more: deleted or moved to another day, so not ours to
 // touch) or "unknown" (HEY couldn't be read: don't delete, try again later).
-function holdState(text, eventId) {
+// hold (optional) { start, end }: HEY's event must still be at that time, or
+// it counts as "moved" (the user rescheduled or reused it) and is left alone.
+function holdState(text, eventId, hold) {
   var id = String(eventId || "")
   if (!validEventId(id)) return "unknown"
   var source = String(text || "")
@@ -771,6 +776,8 @@ function holdState(text, eventId) {
     if (!raw || String(raw.id) !== id) continue
     var kind = raw.calendar && typeof raw.calendar === "object" ? String(raw.calendar.kind || "") : ""
     if (kind !== "maybe") return "moved"
+    if (hold && isFinite(hold.start) && Date.parse(raw.starts_at) !== hold.start) return "moved"
+    if (hold && isFinite(hold.end) && Date.parse(raw.ends_at) !== hold.end) return "moved"
     found = true
   }
   return found ? "maybe" : "absent"
@@ -802,7 +809,7 @@ function releaseHolds(holds, deps, done) {
   keys.forEach(function(key) {
     deps.fetchWeek(key, function(code, out) {
       byWeek[key].forEach(function(n) {
-        var state = code === 0 ? holdState(out, holds[n].eventId) : "unknown"
+        var state = code === 0 ? holdState(out, holds[n].eventId, holds[n]) : "unknown"
         if (state !== "maybe") {
           results[n] = state === "unknown" ? "failed" : state
           finishOne()
@@ -818,14 +825,27 @@ function releaseHolds(holds, deps, done) {
   })
 }
 
-// Confirming one hold: first move it to the real calendar, and only once HEY
-// has saved it let the alternatives go. deps.confirm(cb(ok)) runs the edit;
-// deps as in releaseHolds for the rest. done(ok, results): results is null
-// when the confirmation failed, and then nothing was released.
-function confirmThenRelease(others, deps, done) {
-  deps.confirm(function(ok) {
-    if (!ok) { done(false, null); return }
-    releaseHolds(others, deps, function(results) { done(true, results) })
+// Confirming one hold: first check HEY still has it as a hold at that time,
+// then move it to the real calendar, and only once HEY has saved it let the
+// alternatives go. kept: { eventId, start, end } (eventId "" when HEY never
+// showed it: then deps.confirm creates the event instead, nothing to check).
+// deps.confirm(cb(ok)) runs the edit; deps as in releaseHolds for the rest.
+// done(ok, results, state): results is null when nothing was confirmed, and
+// then nothing was released; state is why ("moved", "absent", "unknown",
+// or "failed" when the edit itself failed).
+function confirmThenRelease(kept, others, deps, done) {
+  var go = function() {
+    deps.confirm(function(ok) {
+      if (!ok) { done(false, null, "failed"); return }
+      releaseHolds(others, deps, function(results) { done(true, results, "maybe") })
+    })
+  }
+  if (!kept || kept.eventId === "" || kept.eventId === undefined) { go(); return }
+  if (!validEventId(kept.eventId) || !isFinite(kept.start)) { done(false, null, "unknown"); return }
+  deps.fetchWeek(dateKey(weekStart(kept.start)), function(code, out) {
+    var state = code === 0 ? holdState(out, kept.eventId, kept) : "unknown"
+    if (state !== "maybe") { done(false, null, state); return }
+    go()
   })
 }
 

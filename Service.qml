@@ -56,6 +56,7 @@ Item {
   }
 
   function refresh() {
+    if (loaded && calendars.length === 0 && holdCalendarId === null && !calendarsProcess.running && !demo) calendarsProcess.running = true
     var keys = wantedWeeks()
     var queue = _queue.slice()
     for (var i = 0; i < keys.length; i++) if (queue.indexOf(keys[i]) === -1) queue.push(keys[i])
@@ -249,6 +250,7 @@ Item {
     if (!loaded) return
     startWatch()
     if (!calendarsProcess.running) calendarsProcess.running = true
+    Qt.callLater(checkExpiry)
   }
   onSignedOutChanged: {
     if (signedOut && watchProcess.running) { _stopping = true; watchProcess.running = false }
@@ -345,7 +347,8 @@ Item {
     var ops = _ops.slice()
     _op = ops.shift()
     _ops = ops
-    if (!_op.cmd) { var skip = _op; _op = null; skip.done(0, "", ""); runOps(); return }
+    // A command that couldn't be built (bad time, bad id) is a failure, never a success.
+    if (!_op.cmd) { var skip = _op; _op = null; skip.done(1, "", "invalid command"); runOps(); return }
     opProcess.command = _op.cmd
     opProcess.running = true
   }
@@ -379,7 +382,8 @@ Item {
 
 
   function saveProposals() {
-    if (demo) return
+    // Real proposals are saved even while the demo is on (a real Propose may
+    // finish after it started); the demo keeps its own demoProposals.
     if (!storageReady) return // the card says why (storageFailed); what's on disk stays as it was
     proposalsFile.setText(Model.serializeProposals(proposals, recentZones))
     Qt.callLater(checkStorage) // a write must not leave anything looser behind
@@ -448,11 +452,12 @@ Item {
     var o = opts || {}
     var eventId = holdEventId(p, index)
     var calendarId = o.calendarId !== undefined && o.calendarId !== null ? o.calendarId : (p.calendarId !== null ? p.calendarId : (calendars.length > 0 ? calendars[0].id : null))
+    if (calendarId === null || calendarId === undefined) { proposalError = o.noCalendarText || "No calendar to keep it in"; return false }
     var kept = p.holds[index]
     var otherHolds = [], others = []
     for (var i = 0; i < p.holds.length; i++) if (i !== index) {
       otherHolds.push(p.holds[i])
-      others.push({ eventId: holdEventId(p, i), start: p.holds[i].start })
+      others.push({ eventId: holdEventId(p, i), start: p.holds[i].start, end: p.holds[i].end })
     }
     working = true
     proposalError = ""
@@ -462,7 +467,7 @@ Item {
       ? Model.confirmCommand({ eventId: eventId, calendarId: calendarId, title: p.title, invite: o.invite })
       // The hold was never found in HEY: make the real event instead.
       : Model.addEventCommand({ title: p.title, start: kept.start, end: kept.end, calendarId: calendarId, timeZone: timeZone, invite: o.invite })
-    Model.confirmThenRelease(others, {
+    Model.confirmThenRelease({ eventId: eventId, start: kept.start, end: kept.end }, others, {
       confirm: function(cb) {
         root.enqueue(cmd, function(code, out, err) {
           if (code !== 0) root.proposalError = Model.failureText(out, err)
@@ -471,8 +476,10 @@ Item {
       },
       fetchWeek: root.fetchWeekFor,
       remove: root.removeHold
-    }, function(ok, results) {
+    }, function(ok, results, state) {
       root.working = false
+      // HEY no longer has it as that hold (confirmed, moved or deleted there), or couldn't say.
+      if (!ok && state !== "failed") root.proposalError = state === "unknown" ? (o.unreachableText || "HEY didn't answer; nothing changed") : (o.changedText || "It changed in HEY; nothing was confirmed")
       if (!ok) {
         // Nothing was released: the proposal is back as it was.
         root.proposals = root.proposals.map(function(q) { return q.id === p.id ? root.withHoldsOf(q, [kept].concat(otherHolds)) : q })
@@ -507,7 +514,7 @@ Item {
     var p = proposalById(id)
     if (!p || releasing[p.id]) return false
     var holds = []
-    for (var i = 0; i < p.holds.length; i++) holds.push({ eventId: holdEventId(p, i), start: p.holds[i].start })
+    for (var i = 0; i < p.holds.length; i++) holds.push({ eventId: holdEventId(p, i), start: p.holds[i].start, end: p.holds[i].end })
     var mark = {}
     for (var k in releasing) mark[k] = true
     mark[p.id] = true
@@ -624,7 +631,7 @@ Item {
   }
 
   function checkExpiry() {
-    if (demo || !proposalsLoaded || working) return
+    if (demo || !proposalsLoaded || !loaded || working) return // holds are matched against loaded weeks
     for (var i = 0; i < proposals.length; i++) {
       if (!releasing[proposals[i].id] && Model.proposalExpired(proposals[i], Date.now())) releaseProposal(proposals[i].id)
     }

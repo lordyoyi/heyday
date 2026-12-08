@@ -117,5 +117,8 @@
   "setup.tooltip": "Heyday: verbind HEY om je agenda te zien",
   "demo.exit": "Demo verlaten",
   "storage.short": "Voorstellen gepauzeerd",
-  "storage.failed": "Voorstellen zijn gepauzeerd: %1 moet van jou en privé zijn (chmod 700). Heyday controleert vanzelf opnieuw."
+  "storage.failed": "Voorstellen zijn gepauzeerd: %1 moet van jou en privé zijn (chmod 700). Heyday controleert vanzelf opnieuw.",
+  "proposal.noCalendar": "Geen agenda om het in te zetten: kies er eerst een.",
+  "proposal.changed": "Dat tijdstip is in HEY veranderd (daar bevestigd, verplaatst of verwijderd), dus er is niets bevestigd.",
+  "proposal.unreachable": "HEY reageerde niet, dus er is niets bevestigd. Probeer het opnieuw."
 }
