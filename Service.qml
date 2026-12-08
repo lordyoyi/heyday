@@ -367,6 +367,7 @@ Item {
 
   // ---- proposals: times offered and held on the Maybe calendar until one is confirmed ----
   readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/io.github.lordyoyi.heyday"
+  readonly property string stateDirShown: "~/.local/state/io.github.lordyoyi.heyday"
   property var proposals: []
   property var recentZones: []
   property var holdCalendarId: null
@@ -379,8 +380,9 @@ Item {
 
   function saveProposals() {
     if (demo) return
+    if (!storageReady) return // the card says why (storageFailed); what's on disk stays as it was
     proposalsFile.setText(Model.serializeProposals(proposals, recentZones))
-    Qt.callLater(function() { root.runAlongside(Model.stateDirCommands(root.stateDir)[1], function() {}) })
+    Qt.callLater(checkStorage) // a write must not leave anything looser behind
   }
 
   function proposalById(id) {
@@ -411,6 +413,7 @@ Item {
     var slots = opts.slots || []
     if (title === "" || slots.length === 0) return false
     if (holdCalendarId === null) { proposalError = opts.noCalendarText || "No Maybe calendar"; return false }
+    if (!storageReady || !proposalsLoaded) return false // holds nobody keeps track of would be left behind
     var holdTitle = Model.cleanTitle(opts.holdTitle || title)
     var p = { id: "p" + Date.now(), title: title, holdTitle: holdTitle, created: Date.now(), expiry: opts.expiry || "never",
               zone: Model.validTimeZone(opts.zone) ? opts.zone : "", calendarId: opts.calendarId, holds: [] }
@@ -632,22 +635,63 @@ Item {
 
   // The proposals folder is private (0700) and its file 0600: titles and times
   // of meetings aren't for other accounts on the machine. Tightened on every
-  // start, so folders made by earlier versions are fixed too.
-  property int _stateStep: 0
+  // start (so folders made by earlier versions are fixed too) and after every
+  // write, then checked: proposals are read or written only once every step
+  // succeeded and the folder and file really are ours and private. Otherwise
+  // proposals stay off and the card says why (storageFailed).
+  property string storageState: "checking"   // "checking" | "ok" | "failed"
+  readonly property bool storageReady: storageState === "ok"
+  readonly property bool storageFailed: storageState === "failed"
+  property int _storageStep: -1
+  property string _storageUid: ""
+  property bool _storageAgain: false
+
+  function checkStorage() {
+    if (stateDirProcess.running) { _storageAgain = true; return }
+    var steps = Model.storageSteps(stateDir)
+    if (steps.length === 0) { storageFail("no HOME"); return }
+    _storageStep = 0
+    _storageUid = ""
+    stateDirProcess.command = steps[0]
+    stateDirProcess.running = true
+  }
+  function storageFail(why) {
+    if (storageState !== "failed") console.warn("heyday: proposals stay off, " + stateDir + " is not private: " + why)
+    storageState = "failed"
+  }
+
   Process {
     id: stateDirProcess
-    running: true
-    command: Model.stateDirCommands(root.stateDir)[0]
-    onExited: {
-      var steps = Model.stateDirCommands(root.stateDir)
-      if (++root._stateStep < steps.length) { command = steps[root._stateStep]; running = true; return }
-      proposalsFile.reload()
+    stdout: StdioCollector { id: stateOut; waitForEnd: true }
+    stderr: StdioCollector { id: stateErr; waitForEnd: true }
+    onExited: function(exitCode) {
+      var steps = Model.storageSteps(root.stateDir)
+      var step = root._storageStep
+      var out = String(stateOut.text || "")
+      if (exitCode !== 0) root.storageFail(steps[step][0] + " exited " + exitCode + ": " + String(stateErr.text || "").trim())
+      else if (step === 2) root._storageUid = out.trim()
+      if (exitCode === 0 && step + 1 < steps.length) {
+        root._storageStep = step + 1
+        command = steps[step + 1]
+        running = true
+        return
+      }
+      if (exitCode === 0) {
+        var problem = Model.storageProblem(out, root._storageUid, root.stateDir)
+        if (problem !== "") root.storageFail(problem)
+        else if (root.storageState !== "ok") { root.storageState = "ok"; proposalsFile.reload() }
+      }
+      root._storageStep = -1
+      if (root._storageAgain) { root._storageAgain = false; Qt.callLater(root.checkStorage) }
     }
   }
+  Component.onCompleted: checkStorage()
+  // Fixed by hand (or a folder that's back): look again now and then, and go on by itself.
+  Timer { interval: 30000; repeat: true; running: root.storageFailed; onTriggered: root.checkStorage() }
 
   FileView {
     id: proposalsFile
-    path: root.stateDir + "/proposals.json"
+    path: root.storageReady ? root.stateDir + "/proposals.json" : ""
     atomicWrites: true
     watchChanges: true
     printErrors: false

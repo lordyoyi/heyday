@@ -613,10 +613,11 @@ Column {
     PlainText {
       anchors.verticalCenter: parent.verticalCenter
       font.pixelSize: Style.font.caption
-      color: view.service && view.service.lastError !== "" ? Commons.Color.urgent : view.dim
+      color: view.service && (view.service.lastError !== "" || view.service.storageFailed && !view.service.demo) ? Commons.Color.urgent : view.dim
       text: !view.service ? ""
         : view.service.demo ? view.t("status.demo")
         : view.service.lastError !== "" ? view.service.lastError
+        : view.service.storageFailed ? view.t("storage.short")
         : view.service.connected ? view.t("status.live")
         : view.t("status.fromHey")
       elide: Text.ElideRight

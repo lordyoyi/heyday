@@ -2,6 +2,12 @@
 
 ## 0.6.0 — unreleased
 
+- **Proposals are kept only where they're private.** On every start and after
+  every save, Heyday makes its state folder 0700 and the proposals file 0600,
+  then checks that each step worked and that both really are yours, private,
+  and a plain folder and file (not a link). Until that holds, nothing is read
+  or written and Propose is off; the card says why and how to fix it, and
+  Heyday looks again every 30 seconds. (Marketplace review of 0.5.1.)
 - **Setup card.** Without the HEY CLI, or signed out, the card says what's
   needed instead of an empty calendar: a HEY account (link to hey.com), the
   HEY CLI and signing in, with the commands ready to copy. Heyday never runs

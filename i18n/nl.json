@@ -115,5 +115,7 @@
   "setup.tryDemo": "Demo proberen",
   "setup.guide": "Installatiegids",
   "setup.tooltip": "Heyday: verbind HEY om je agenda te zien",
-  "demo.exit": "Demo verlaten"
+  "demo.exit": "Demo verlaten",
+  "storage.short": "Voorstellen gepauzeerd",
+  "storage.failed": "Voorstellen zijn gepauzeerd: %1 moet van jou en privé zijn (chmod 700). Heyday controleert vanzelf opnieuw."
 }

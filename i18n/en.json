@@ -115,5 +115,7 @@
   "setup.tryDemo": "Try the demo",
   "setup.guide": "Setup guide",
   "setup.tooltip": "Heyday: connect HEY to see your calendar",
-  "demo.exit": "Exit demo"
+  "demo.exit": "Exit demo",
+  "storage.short": "Proposals paused",
+  "storage.failed": "Proposals are paused: %1 has to be yours and private (chmod 700). Heyday checks again by itself."
 }

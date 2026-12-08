@@ -838,6 +838,39 @@ function stateDirCommands(dir) {
           ["find", path, "-maxdepth", "1", "-type", "f", "-name", "proposals.json*", "-exec", "chmod", "600", "{}", "+"]]
 }
 
+// Every step that must succeed before proposals are read or written: make the
+// folder private, tighten the files, then look at what's actually there
+// (owner uid, octal mode, type, path) and who we are. Any failed step, or
+// anything storageProblem() objects to, keeps proposals off.
+function storageSteps(dir) {
+  var fix = stateDirCommands(dir)
+  if (fix.length === 0) return []
+  var path = String(dir)
+  return fix.concat([["id", "-u"],
+    ["find", path, "-maxdepth", "1", "(", "-path", path, "-o", "-name", "proposals.json*", ")", "-printf", "%U %m %y %p\\n"]])
+}
+
+// "" when the folder is a real directory owned by `uid` with no access for
+// group or others, and every proposals file in it is a regular file with the
+// same; otherwise what's wrong: "missing", "owner", "mode" or "type".
+function storageProblem(listing, uid, dir) {
+  var me = String(uid || "").trim()
+  if (!/^\d+$/.test(me)) return "owner"
+  var path = String(dir || "")
+  var lines = String(listing || "").split("\n").filter(function(l) { return l.trim() !== "" })
+  var sawDir = false
+  for (var i = 0; i < lines.length; i++) {
+    var m = /^(\d+) ([0-7]+) (\S) (.*)$/.exec(lines[i])
+    if (!m) return "type"
+    var isDir = m[4] === path
+    if (isDir) sawDir = true
+    if (m[3] !== (isDir ? "d" : "f")) return "type"
+    if (m[1] !== me) return "owner"
+    if ((parseInt(m[2], 8) & 63) !== 0) return "mode"
+  }
+  return sawDir ? "" : "missing"
+}
+
 // ---------- demo: an invented week, for trying Heyday and for screenshots ----------
 
 var DEMO_CALENDARS = {
@@ -1287,6 +1320,6 @@ if (typeof module !== "undefined") {
     spanningItems: spanningItems, visibleHours: visibleHours, themeSlot: themeSlot, parseColors: parseColors,
     calendarColor: calendarColor, visibleEvents: visibleEvents, weekCommand: weekCommand,
     watchCommand: watchCommand, watchLine: watchLine, meetingKind: meetingKind, validEmail: validEmail, validEventId: validEventId, confirmCommand: confirmCommand, deleteCommand: deleteCommand, createdEventId: createdEventId, holdCalendar: holdCalendar, parseProposals: parseProposals, serializeProposals: serializeProposals, holdFor: holdFor, markHeld: markHeld, withHolds: withHolds, expiryMs: expiryMs, proposalExpired: proposalExpired, parseZdump: parseZdump, parseUtcOffset: parseUtcOffset, offsetAt: offsetAt, gmtLabel: gmtLabel, wallParts: wallParts, CITIES: CITIES, foldText: foldText, cityName: cityName, cityForZone: cityForZone, canonicalZone: canonicalZone, buildMessage: buildMessage, DEMO_CALENDARS: DEMO_CALENDARS, demoWeekText: demoWeekText, demoProposal: demoProposal, searchCities: searchCities, MESSAGES: MESSAGES, messageLang: messageLang, fill: fill, writableCalendars: writableCalendars, validTimeZone: validTimeZone, cleanTitle: cleanTitle, addEventCommand: addEventCommand, snap: snap, draftAt: draftAt, countdownFill: countdownFill, conflicts: conflicts, nextEventAfter: nextEventAfter, upcoming: upcoming, dayStrip: dayStrip, joinLabel: joinLabel, isMeetingDay: isMeetingDay,
-    holdState: holdState, releaseHolds: releaseHolds, confirmThenRelease: confirmThenRelease, stateDirCommands: stateDirCommands, validDate: validDate
+    holdState: holdState, releaseHolds: releaseHolds, confirmThenRelease: confirmThenRelease, stateDirCommands: stateDirCommands, storageSteps: storageSteps, storageProblem: storageProblem, validDate: validDate
   }
 }

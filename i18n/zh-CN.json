@@ -109,5 +109,7 @@
   "setup.tryDemo": "试用演示",
   "setup.guide": "设置指南",
   "setup.tooltip": "Heyday：连接 HEY 以查看你的日历",
-  "demo.exit": "退出演示"
+  "demo.exit": "退出演示",
+  "storage.short": "提案已暂停",
+  "storage.failed": "提案已暂停：%1 必须归你所有且为私有（chmod 700）。Heyday 会自动重新检查。"
 }

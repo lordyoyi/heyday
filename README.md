@@ -232,7 +232,8 @@ through the `hey` command on your machine, with your own login:
 
 The list of open proposals is a small JSON file in
 `~/.local/state/io.github.lordyoyi.heyday/`, readable only by you (the folder
-is 0700, the file 0600). Links (Join, Open in HEY) open
+is 0700, the file 0600). Heyday checks that before reading or writing it; if
+the folder isn't yours and private, proposals pause and the card says so. Links (Join, Open in HEY) open
 only when you click them, and text from HEY is always shown as plain text.
 
 ## Languages

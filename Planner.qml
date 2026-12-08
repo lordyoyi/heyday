@@ -409,9 +409,10 @@ Rectangle {
           text: panel.t("verb.propose")
           selected: true
           bordered: true
-          opacity: parent.parent.named && !panel.busy ? 1 : 0.5
+          readonly property bool paused: !!panel.service && !panel.service.demo && !panel.service.storageReady
+          opacity: parent.parent.named && !panel.busy && !paused ? 1 : 0.5
           function go() {
-            if (panel.busy) return
+            if (panel.busy || paused) return
             if (titleField.text.trim() === "") { titleField.forceActiveFocus(); return }
             panel.widget.proposePicks(titleField.text, panel.calendar ? panel.calendar.id : null, "never")
           }
@@ -460,7 +461,7 @@ Rectangle {
       visible: text !== ""
       width: parent.width
       font.pixelSize: Style.font.caption
-      color: panel.service && panel.service.proposalError !== "" || panel.service && panel.service.createError !== "" && !panel.busy ? Commons.Color.urgent : panel.accent
+      color: panel.service && (panel.service.proposalError !== "" || panel.service.storageFailed && !panel.service.demo) || panel.service && panel.service.createError !== "" && !panel.busy ? Commons.Color.urgent : panel.accent
       text: {
         var s = panel.service
         if (!s) return ""
@@ -468,6 +469,7 @@ Rectangle {
         if (s.releasingNow) return panel.t("proposal.releasing")
         if (s.creating) return panel.t("compose.creating")
         if (s.proposalError !== "") return s.proposalError
+        if (s.storageFailed && !s.demo) return panel.t("storage.failed").arg(s.stateDirShown)
         if (s.createError !== "") return s.createError
         return panel.stage === "event" ? "" : (panel.widget ? panel.widget.doneText : "")
       }
