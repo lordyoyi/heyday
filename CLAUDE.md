@@ -51,7 +51,10 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
    del apartado, luego `delete`). Nunca decidir un borrado con lo que el widget
    tiene en memoria: si está en otro calendario, no está donde lo dejamos, o
    HEY no responde, no se borra. Al confirmar, primero se guarda el elegido y
-   recién después se liberan los otros (`Model.confirmThenRelease`). Esto vino
+   recién después se liberan los otros (`Model.confirmThenRelease`). Desde
+   0.6.0, Confirm además lee primero la semana del elegido: si en HEY ya no es
+   un apartado en Maybe a esa misma hora, no se edita nada. Un apartado que
+   cambió de hora cuenta como "moved" y tampoco se borra. Esto vino
    de la revisión del marketplace de 0.5.0; los tests están en
    `tests/release.test.js`.
 4. **No simular los atajos globales del usuario** (Super+Alt+C, Super+Alt+J)
@@ -141,6 +144,18 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
   esquivarlo.
 
 ## Estado (2026-12-07)
+
+- **0.6.0 lista en local para mandarla junta al marketplace** (rama
+  `onboarding` rebasada sobre 0.5.2, y `main` local apuntando ahí; **sin
+  push** hasta que el usuario diga). Trae la tarjeta de configuración, el
+  arreglo del hallazgo Medium de HANCORE sobre 0.5.1 (nada se lee ni escribe
+  hasta verificar carpeta 700 / archivo 600, propios y sin enlaces:
+  `Model.storageProblem`, `tests/storage.test.js`) y lo que encontró una
+  revisión completa previa (07 dic): comando nulo = falla, Confirm revisa HEY
+  antes de editar, calendarId nulo, apartados sin id se reconocen por hora y
+  título, la expiración espera las semanas, se guarda aunque esté la demo, se
+  reintenta la lista de calendarios, tabla de privacidad completa. Confirm y
+  Release nuevos solo probados con el HEY falso de los tests (regla 1).
 
 - **v0.5.2** publicada (087425e): arregla el crash del shell al desconectarse
   un monitor (glow reparentado a la ventana). Probado en notro: el glow se ve
