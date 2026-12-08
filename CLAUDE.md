@@ -127,9 +127,10 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
 
 ## Estado (2026-12-07)
 
-- **v0.5.2** (local, falta push): arregla el crash del shell al desconectarse
+- **v0.5.2** publicada (087425e): arregla el crash del shell al desconectarse
   un monitor (glow reparentado a la ventana). Probado en notro: el glow se ve
   igual; el crash se confirma solo cuando el monitor vuelva a reconectarse.
+  Comentado en omacom/omarchy#20320 (prometimos avisar si vuelve a pasar).
 - **v0.5.1** publicada; repo público; CI en verde.
 - Probado contra HEY real por el usuario (en 0.5.0): Propose, Release all,
   Confirm. **El camino nuevo de 0.5.1** (leer la semana antes de borrar,
