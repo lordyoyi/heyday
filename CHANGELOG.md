@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 — unreleased
+## 0.6.0 — 2026-12-08
 
 - **Proposals are kept only where they're private.** On every start and after
   every save, Heyday makes its state folder 0700 and the proposals file 0600,
