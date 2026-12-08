@@ -145,9 +145,10 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
 
 ## Estado (2026-12-07)
 
-- **0.6.0 lista en local para mandarla junta al marketplace** (rama
-  `onboarding` rebasada sobre 0.5.2, y `main` local apuntando ahí; **sin
-  push** hasta que el usuario diga). Trae la tarjeta de configuración, el
+- **0.6.0 publicada en `main` (bb7994d, 08 dic)**; `onboarding` apunta al
+  mismo commit. Respuesta publicada en #17090 (08 dic). **Falta editar el
+  issue** (línea de 0.6.0 en Maintainer notes) para que el bot valide
+  bb7994d: el usuario aún no lo autoriza. Trae la tarjeta de configuración, el
   arreglo del hallazgo Medium de HANCORE sobre 0.5.1 (nada se lee ni escribe
   hasta verificar carpeta 700 / archivo 600, propios y sin enlaces:
   `Model.storageProblem`, `tests/storage.test.js`) y lo que encontró una
