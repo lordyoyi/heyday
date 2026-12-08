@@ -103,6 +103,13 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
 
 ## Trampas conocidas
 
+- **Nunca reparentar un ítem a `QsWindow.window.contentItem`** (ni a otra
+  ventana). Cuando un monitor se desconecta o se duerme, el shell libera la
+  ventana antes que el widget, y al borrar el ítem Qt toca la ventana muerta:
+  SIGSEGV en `derefWindow` y el shell se reinicia. Pasó con el glow en notro
+  (06–07 dic, 3 crashes; arreglado en 0.5.2). Para dibujar sobre toda la
+  barra, el ítem sigue siendo hijo del widget y se mueve con `mapToItem`.
+
 - Datos de `hey event week --json`: los eventos de día completo vienen como
   duración cero a las 00:00Z; el mismo evento puede venir dos veces (dos
   calendarios) → se deduplica por título + hora; el link de la reunión puede
@@ -118,8 +125,11 @@ costaron tiempo y el estado. **Al cerrar una sesión con algo nuevo, actualiza
   mismo dice que no hay que cambiar nada. No reescribir el README para
   esquivarlo.
 
-## Estado (2026-12-06)
+## Estado (2026-12-07)
 
+- **v0.5.2** (local, falta push): arregla el crash del shell al desconectarse
+  un monitor (glow reparentado a la ventana). Probado en notro: el glow se ve
+  igual; el crash se confirma solo cuando el monitor vuelva a reconectarse.
 - **v0.5.1** publicada; repo público; CI en verde.
 - Probado contra HEY real por el usuario (en 0.5.0): Propose, Release all,
   Confirm. **El camino nuevo de 0.5.1** (leer la semana antes de borrar,

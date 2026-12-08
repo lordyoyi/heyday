@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.2 — 2026-12-07
+
+- **No more shell crashes when a monitor goes away.** The start-of-meeting glow
+  was reparented into the bar window's `contentItem`. When a display was
+  unplugged, slept or reconnected, the shell freed that window first and then
+  crashed (SIGSEGV in `QQuickItemPrivate::derefWindow`) while deleting the
+  widget. The glow now stays a child of the widget and is only moved and sized
+  to cover the bar, so it looks the same. Same pattern as
+  [omacom/omarchy#20320](https://github.com/omacom/omarchy/issues/20320).
+
 ## 0.5.1 — 2026-12-06
 
 Fixes from the marketplace review of 0.5.0:

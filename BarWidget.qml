@@ -224,16 +224,25 @@ BarWidget {
   }
   function startGlow(event) {
     glowColor = event ? colorFor(event) : accent
+    glow.cover()
     glowAnim.restart()
   }
 
+  // The glow stays a child of this widget and is only moved and sized to cover
+  // the whole bar window. Reparenting it into the window's contentItem (as
+  // before 0.5.2) crashed the shell when a monitor went away: the window was
+  // freed first, and deleting this widget later touched it (derefWindow).
   Item {
     id: glow
     readonly property var win: root.QsWindow.window
-    parent: win ? win.contentItem : root
+    function cover(): void {
+      var c = win ? win.contentItem : null
+      if (!c) { x = 0; y = 0; width = root.width; height = root.height; return }
+      var o = root.mapToItem(c, 0, 0)
+      x = -o.x; y = -o.y
+      width = c.width; height = c.height
+    }
     z: 1000
-    width: parent ? parent.width : 0
-    height: parent ? parent.height : 0
     opacity: 0
     visible: opacity > 0
     readonly property bool atBottom: !!root.bar && root.bar.position === "bottom"
